@@ -113,6 +113,7 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
   .script summary { padding: var(--space-2) 0; }
 }
 @media (max-width: 600px) {
+  .intro p { min-height: 44px; }
   .home .actions { display: grid; }
   .home .settings { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
   .booklist li { flex-wrap: wrap; gap: 0 var(--space-3); padding: var(--space-1) var(--space-2); }
