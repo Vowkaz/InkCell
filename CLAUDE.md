@@ -1,4 +1,4 @@
-# Sheets
+# Inkcell
 
 Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco, limpar a seleção, arrastar a borda de colunas e linhas e transformar em tabela, que se ordena e filtra pelo cabeçalho.
 
@@ -43,7 +43,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `npx tsx scripts/tokens.ts`: gera `web/src/tokens.css`; rode depois de mudar `tokens.json`
 - `npm run probe`: confere se o `claude` real edita uma planilha. Gasta um pouco do plano.
 
-`PORT` muda a porta, `SHEETS_DATA` a pasta de dados (padrão `~/.local/share/sheets`) e `SHEETS_CLAUDE_BIN` o executável do Claude. `SHEETS_HOST` e `SHEETS_ALLOWED_HOSTS` abrem o servidor para a rede.
+`PORT` muda a porta, `INKCELL_DATA` a pasta de dados (padrão `~/.local/share/inkcell`) e `INKCELL_CLAUDE_BIN` o executável do Claude. `INKCELL_HOST` e `INKCELL_ALLOWED_HOSTS` abrem o servidor para a rede.
 
 ## Onde fica cada coisa
 
@@ -57,6 +57,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
+- `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
 - `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat`); `rows.ts` converte linha em posição na tela quando há filtro
@@ -71,7 +72,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
 - **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
-- **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`. `SHEETS_HOST` abre para a rede por escolha de quem instala, que cuida do bloqueio, porque não há login. A checagem de `Host` (`SHEETS_ALLOWED_HOSTS`) e de `Origin` vale sempre: ela barra outros sites abertos no navegador, o que o firewall não faz.
+- **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`. `INKCELL_HOST` abre para a rede por escolha de quem instala, que cuida do bloqueio, porque não há login. A checagem de `Host` (`INKCELL_ALLOWED_HOSTS`) e de `Origin` vale sempre: ela barra outros sites abertos no navegador, o que o firewall não faz.
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
 - **Filtro só esconde:** as linhas continuam no arquivo e nas fórmulas. Colar, limpar, copiar e os totais da seleção pulam as escondidas. Uma aba pode ter várias tabelas, que nunca se sobrepõem; ficam no snapshot (`tables`; os antigos têm `table`).
 - **Ordenar só mexe nos registros:** títulos de seção e totais dentro da tabela ficam no lugar, e cada trecho entre eles é ordenado sozinho (`records` em `server/workbook.ts`).

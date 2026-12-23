@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 
-const BIN = () => process.env.SHEETS_CLAUDE_BIN || 'claude'
+const BIN = () => process.env.INKCELL_CLAUDE_BIN || 'claude'
 
 /** The user's own login is used. API keys and settings of a surrounding Claude Code session are left out. */
 export function claudeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

@@ -53,7 +53,7 @@ async function readForm(req: FastifyRequest): Promise<{ pdfs: Pdf[]; fields: Rec
 export async function buildApp(dataDir: string, allowed: string[] = []): Promise<{ app: FastifyInstance; books: Books }> {
   const cwd = join(resolve(dataDir), 'claude')
   mkdirSync(cwd, { recursive: true })
-  const store = new Store(join(resolve(dataDir), 'sheets.db'))
+  const store = new Store(join(resolve(dataDir), 'inkcell.db'))
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
   const books = new Books(store, cwd)
   app.addHook('preClose', async () => { await books.shutdown() })

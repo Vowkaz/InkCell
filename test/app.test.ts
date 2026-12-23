@@ -17,8 +17,8 @@ const last = () => state().messages.at(-1)!
 const at = (r: number, c: number) => ctx.books.cells(id, 'Sheet1', { r1: r, c1: c, r2: r, c2: c }).cells[0][0].v
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'sheets-test-'))
-  process.env.SHEETS_CLAUDE_BIN = resolve('test/fake-claude.mjs')
+  dir = mkdtempSync(join(tmpdir(), 'inkcell-test-'))
+  process.env.INKCELL_CLAUDE_BIN = resolve('test/fake-claude.mjs')
   process.env.FAKE_LOG = join(dir, 'log')
   process.env.FAKE_REPLIES = join(dir, 'replies')
   ctx = await buildApp(dir)
@@ -189,7 +189,7 @@ it('is closed to other sites', async () => {
 })
 
 it('says so when Claude Code is missing', async () => {
-  process.env.SHEETS_CLAUDE_BIN = '/nope/claude'
+  process.env.INKCELL_CLAUDE_BIN = '/nope/claude'
   await ask('x')
   expect(state().messages.at(-1)!.text).toMatch(/was not found/)
 })

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sheets: a planilha que o Claude edita</title>
+<title>Inkcell: a planilha que o Claude edita</title>
 <meta name="description" content="Planilha que roda no seu computador. Você pede, o Claude edita, e o que mudou fica amarelo.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f9dbe2' d='M0 0h11v16H0z'/%3E%3Cpath fill='%23ffe45c' d='M5 4h9v12H5z'/%3E%3Cpath fill='%23202995' d='M8 0h8v9H8z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="tokens.css">
@@ -81,10 +81,10 @@ footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-sof
   <img class="scape" src="img/wide-day.png" width="640" height="140" alt="">
 </picture>
 <main>
-  <h1>Sheets</h1>
+  <h1>Inkcell</h1>
   <p class="pitch">Você pede, eu planilho. O que mudar fica amarelo.</p>
-  <p>Sheets é uma planilha que roda no seu computador e é editada pelo Claude, com a sua própria assinatura. Não gostou da mudança? Desfaça.</p>
-  <p class="links"><a href="#instalar">Instalar</a><a href="https://github.com/Vowkaz/sheets">Código no GitHub</a></p>
+  <p>Inkcell é uma planilha que roda no seu computador e é editada pelo Claude, com a sua própria assinatura. Não gostou da mudança? Desfaça.</p>
+  <p class="links"><a href="#instalar">Instalar</a><a href="https://github.com/Vowkaz/inkcell">Código no GitHub</a></p>
 
   <div class="demo">
     <table class="sheet" aria-label="Exemplo de planilha: a coluna Total e a linha de soma acabaram de mudar">
@@ -129,22 +129,22 @@ footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-sof
 
   <h2 id="instalar">Instalar</h2>
   <p>Você precisa de git, Node 22 ou mais novo e do <a href="https://claude.com/claude-code">Claude Code</a> instalado e com login. Depois, rode no terminal:</p>
-  <pre>curl -fsSL https://raw.githubusercontent.com/Vowkaz/sheets/main/install.sh | sh</pre>
-  <p>No Linux com systemd, o Sheets já sai ligado e volta quando você entra na sua conta. Nos outros casos, o instalador mostra como iniciar. Abra <a href="http://localhost:4680">localhost:4680</a> e faça um pedido.</p>
+  <pre>curl -fsSL https://raw.githubusercontent.com/Vowkaz/inkcell/main/install.sh | sh</pre>
+  <p>No Linux com systemd, o Inkcell já sai ligado e volta quando você entra na sua conta. Nos outros casos, o instalador mostra como iniciar. Abra <a href="http://localhost:4680">localhost:4680</a> e faça um pedido.</p>
   <p>Para atualizar, rode o mesmo comando. Para cuidar do serviço:</p>
   <dl class="mono">
-    <dt><code>systemctl --user status sheets</code></dt><dd>mostra se está ligado</dd>
-    <dt><code>systemctl --user restart sheets</code></dt><dd>reinicia</dd>
-    <dt><code>systemctl --user stop sheets</code></dt><dd>desliga</dd>
+    <dt><code>systemctl --user status inkcell</code></dt><dd>mostra se está ligado</dd>
+    <dt><code>systemctl --user restart inkcell</code></dt><dd>reinicia</dd>
+    <dt><code>systemctl --user stop inkcell</code></dt><dd>desliga</dd>
   </dl>
 
   <h2>Seus dados</h2>
-  <p>As planilhas ficam no seu computador, em <code>~/.local/share/sheets</code>. O que o Claude precisa ler para atender um pedido, inclusive os PDFs, vai para a Anthropic pela sua conta. O Sheets não usa chave de API.</p>
+  <p>As planilhas ficam no seu computador, em <code>~/.local/share/inkcell</code>. O que o Claude precisa ler para atender um pedido, inclusive os PDFs, vai para a Anthropic pela sua conta. O Inkcell não usa chave de API.</p>
   <p>O app só responde ao próprio computador e não tem senha. Se você o abrir para a rede, quem chegar até ele pode ler, mudar e apagar suas planilhas.</p>
 
   <h2>Usar com um agente de IA</h2>
-  <p>Um agente que roda comandos no mesmo computador também pode criar e editar planilhas. Entregue a ele o <a href="https://github.com/Vowkaz/sheets/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>
+  <p>Um agente que roda comandos no mesmo computador também pode criar e editar planilhas. Entregue a ele o <a href="https://github.com/Vowkaz/inkcell/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>
 </main>
-<footer>Software livre, sob a <a href="https://github.com/Vowkaz/sheets/blob/main/LICENSE">GPL-3.0</a>.</footer>
+<footer>Software livre, sob a <a href="https://github.com/Vowkaz/inkcell/blob/main/LICENSE">GPL-3.0</a>.</footer>
 </body>
 </html>

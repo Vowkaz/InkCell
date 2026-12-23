@@ -37,7 +37,7 @@ const versions = computed(() => [...(state.value?.revisions ?? [])].reverse())
 watch(() => last.value?.id, () => { marked.value = last.value?.kind === 'claude' ? last.value.id : null })
 watch(() => !!state.value?.turn, (on, was) => { news.value = was && !on && pane.value === 'sheet' })
 watch(pane, () => { news.value = false })
-watch(() => state.value?.name, n => { if (n) document.title = `${n} - Sheets` })
+watch(() => state.value?.name, n => { if (n) document.title = `${n} - Inkcell` })
 
 let source: EventSource
 let index = 0

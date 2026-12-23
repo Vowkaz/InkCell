@@ -1,4 +1,4 @@
-# Sheets
+# Inkcell
 
 Planilha local em que o Claude faz as edições. A pessoa olha para a planilha, pede, e confere o que mudou.
 

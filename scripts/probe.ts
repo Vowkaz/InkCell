@@ -12,7 +12,7 @@ const web = args.includes('--web')
 const started = Date.now()
 const res = await perform({
   text: args.find(a => a !== '--web') ?? 'Add a column with the price plus 10%', model: 'sonnet', web, snapshot: wb.snapshot(), history: [],
-  cwd: mkdtempSync(join(tmpdir(), 'sheets-probe-')), signal: new AbortController().signal, onPhase: p => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${p}`),
+  cwd: mkdtempSync(join(tmpdir(), 'inkcell-probe-')), signal: new AbortController().signal, onPhase: p => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${p}`),
 })
 console.log(`${((Date.now() - started) / 1000).toFixed(1)}s end`)
 console.log(res.script)
