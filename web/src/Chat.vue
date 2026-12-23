@@ -4,7 +4,7 @@ import type { BookState, Message, Revision } from '../../shared/types.ts'
 import { phases as scenes } from './art.ts'
 import AsciiScene from './AsciiScene.vue'
 import { countCells } from './changes.ts'
-import { useFloat } from './float.ts'
+import { edges, useFloat } from './float.ts'
 import { fromServer, t } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
@@ -62,7 +62,7 @@ function enter(e: KeyboardEvent) { if (!e.shiftKey && !e.isComposing) { e.preven
 function example(s: string) { text.value = s; box.value?.focus() }
 
 const panel = useTemplateRef('panel')
-const { floating, folded, spot, down, drag, drop, nudge, toggle } = useFloat(panel)
+const { floating, folded, frame, down, drag, drop, nudge, toggle, hold, stretchTo, release, grow, resetSize } = useFloat(panel)
 /** An answer that arrived while the window was folded. */
 const news = ref(false)
 watch(() => !!props.state.turn, (on, was) => { news.value = was && !on && folded.value })
@@ -83,7 +83,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
 </script>
 
 <template>
-  <aside ref="panel" class="chat" :class="{ folded }" :style="floating ? { left: `${spot.x}px`, top: `${spot.y}px` } : undefined" :aria-label="t.chatLabel">
+  <aside ref="panel" class="chat" :class="{ folded }" :style="frame" :aria-label="t.chatLabel">
     <header>
       <h2 class="rule" @pointerdown="down" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
         <button v-if="floating" type="button" class="grip" :title="t.move" @keydown="nudge">{{ t.chat }}</button><template v-else>{{ t.chat }}</template>
@@ -145,5 +145,9 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
         </div>
       </form>
     </div>
+    <template v-if="floating && !folded">
+      <component :is="edge === 'nw' ? 'button' : 'div'" v-for="edge in edges" :key="edge" class="edge" :class="edge" v-bind="edge === 'nw' ? { type: 'button', 'aria-label': t.resize } : { 'aria-hidden': true }" :title="t.resize"
+        @pointerdown="hold($event, edge)" @pointermove="stretchTo" @pointerup="release" @pointercancel="release" @dblclick="resetSize" @keydown="edge === 'nw' && grow($event)" />
+    </template>
   </aside>
 </template>
