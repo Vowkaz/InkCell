@@ -1,4 +1,4 @@
-# Inkcell
+# InkCell
 
 Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco, limpar a seleção, arrastar a borda de colunas e linhas e transformar em tabela, que se ordena e filtra pelo cabeçalho.
 

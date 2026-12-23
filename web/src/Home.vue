@@ -69,12 +69,12 @@ async function remove() {
   confirm.value!.close()
   await attempt(async () => { await api('DELETE', `/books/${doomed.value!.id}`); books.value = await api<BookInfo[]>('GET', '/books') })
 }
-onMounted(() => { document.title = 'Inkcell'; void load() })
+onMounted(() => { document.title = 'InkCell'; void load() })
 </script>
 
 <template>
   <main class="home" :class="{ dropping }" @dragover.prevent="dropping = true" @dragleave.self="dropping = false" @drop.prevent="drop">
-    <h1 class="sr">Inkcell</h1>
+    <h1 class="sr">InkCell</h1>
     <PixelScape />
     <div class="desk">
       <div class="intro">

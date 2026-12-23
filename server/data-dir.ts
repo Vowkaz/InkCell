@@ -24,7 +24,7 @@ function renameDatabase(dir: string) {
   // Leaving WAL mode writes what is pending into the file, and fails while another process has it open.
   try { db.pragma('journal_mode = DELETE') } catch (e) {
     if (!String((e as { code?: string }).code).startsWith('SQLITE_BUSY')) throw e
-    throw new Error(`The app is still running under its old name, Sheets. Stop it and start Inkcell again, to rename the workbooks in ${dir}.`)
+    throw new Error(`The app is still running under its old name, Sheets. Stop it and start InkCell again, to rename the workbooks in ${dir}.`)
   } finally { db.close() }
   renameSync(old, file)
 }

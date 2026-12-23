@@ -1,4 +1,4 @@
-/* Inkcell components. Values come from tokens; the app loads this same file. */
+/* InkCell components. Values come from tokens; the app loads this same file. */
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--sheet); color: var(--ink); font: 400 14px/22px var(--font-mono); }
 button, input, textarea, select { font: inherit; color: inherit; }

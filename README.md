@@ -1,4 +1,4 @@
-# Inkcell
+# InkCell
 
 A spreadsheet that runs on your computer and is edited by Claude. You ask, Claude makes the change, and the cells that changed turn yellow. If you don't like it, undo it.
 
@@ -9,24 +9,24 @@ A spreadsheet that runs on your computer and is edited by Claude. You ask, Claud
 
 It uses the Claude subscription you already have, through [Claude Code](https://claude.com/claude-code). There is no API key.
 
-[Project page, in Portuguese](https://vowkaz.github.io/inkcell/)
+[Project page, in Portuguese](https://vowkaz.github.io/InkCell/)
 
 ## Install
 
 You need git, Node 22 or later, and Claude Code installed and signed in.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Vowkaz/inkcell/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | sh
 ```
 
 Then open http://localhost:4680 and ask for something.
 
-The code goes to `~/inkcell`. On Linux with systemd, Inkcell also starts right away and every time you sign in. On other systems, the installer ends by showing the command that starts it.
+The code goes to `~/inkcell`. On Linux with systemd, InkCell also starts right away and every time you sign in. On other systems, the installer ends by showing the command that starts it.
 
 **To update**, run the same command again. **To choose the folder or the port**, put them before `sh`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Vowkaz/inkcell/main/install.sh | INKCELL_DIR=~/apps/inkcell PORT=5000 sh
+curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | INKCELL_DIR=~/apps/inkcell PORT=5000 sh
 ```
 
 ## What it does
@@ -54,7 +54,7 @@ The Claude that reads your workbook has no tools: it can only answer with text. 
 ## Your data
 
 - Workbooks are stored on your computer, in `~/.local/share/inkcell`.
-- What Claude needs to read for a request, including PDFs, is sent to Anthropic through your account. Inkcell keeps no copy of the PDFs.
+- What Claude needs to read for a request, including PDFs, is sent to Anthropic through your account. InkCell keeps no copy of the PDFs.
 - With **Web** on, the search questions also leave your computer, and they can mention what is in your cells.
 - Claude Code keeps its own local record of the conversations, including the values read from PDFs, but not the PDFs themselves.
 
@@ -101,8 +101,8 @@ The connection is not encrypted, and anyone who reaches the port can use your wo
 ## Development
 
 ```sh
-git clone https://github.com/Vowkaz/inkcell.git
-cd inkcell
+git clone https://github.com/Vowkaz/InkCell.git
+cd InkCell
 npm install
 npm run dev
 ```

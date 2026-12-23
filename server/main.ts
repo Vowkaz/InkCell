@@ -11,9 +11,9 @@ if (!everywhere) allowed.push(host.includes(':') ? `[${host}]` : host.toLowerCas
 const { app } = await buildApp(dataDir(homedir(), process.env), allowed)
 await app.listen({ host, port })
 const local = ['127.0.0.1', 'localhost', '::1'].includes(host)
-console.log(`Inkcell is running at http://${local || everywhere ? 'localhost' : allowed.at(-1)}:${port}`)
+console.log(`InkCell is running at http://${local || everywhere ? 'localhost' : allowed.at(-1)}:${port}`)
 if (!local) {
-  console.warn('Warning: Inkcell is open to the network and has no sign-in. Anyone who reaches this port can read, change and delete your workbooks, and use your Claude plan. Block it with a firewall, VPN or proxy.')
+  console.warn('Warning: InkCell is open to the network and has no sign-in. Anyone who reaches this port can read, change and delete your workbooks, and use your Claude plan. Block it with a firewall, VPN or proxy.')
   if (everywhere && !allowed.length) console.warn('Other devices are still refused: list the addresses they will use in INKCELL_ALLOWED_HOSTS, for example INKCELL_ALLOWED_HOSTS=192.168.0.10')
 }
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { void app.close().then(() => process.exit(0)) })
