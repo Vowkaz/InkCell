@@ -47,6 +47,8 @@ const turns = computed(() => {
   return out
 })
 const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
+/** The last answer, when it failed because Claude Code is signed out. */
+const refused = computed(() => { const a = turns.value.at(-1)?.answer; return a?.status === 'error' && a.text.includes('Claude Code is signed out.') ? a.id : undefined })
 const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
 
 /** Steps done out of the ones a request goes through. A correction writes and runs again. */
@@ -92,7 +94,6 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
       <button v-if="floating" type="button" class="btn quiet" :aria-expanded="!folded" @click="toggle">{{ folded ? t.expand : t.minimize }}</button>
     </header>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
-      <LoginNotice />
       <section v-for="x in turns" :key="x.key" class="request">
         <p v-if="x.asked" class="asked">{{ x.asked.text }}</p>
         <div v-if="isLive(x)" class="working">
@@ -120,6 +121,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
           <details v-if="x.answer.script" class="script"><summary>{{ t.script }}</summary><pre tabindex="0">{{ x.answer.script }}</pre></details>
         </template>
       </section>
+      <LoginNotice :refused />
       <div v-if="!turns.length" class="examples">
         <PixelSprite name="idle" :size="6" />
         <p>{{ t.examplesIntro }}</p>

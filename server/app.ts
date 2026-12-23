@@ -9,6 +9,7 @@ import { Books, UserError } from './books.ts'
 import { loginStatus } from './claude.ts'
 import { isPdf, MAX_PDF_BYTES, MAX_PDFS, type Pdf } from './documents.ts'
 import { exportCsv, exportXlsx, importCsv, importXlsx } from './files.ts'
+import { SignIn } from './login.ts'
 import { Store } from './store.ts'
 import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
 
@@ -27,6 +28,17 @@ const AskBody = z.object({
   selection: z.object({ tab: z.string(), range: RectShape }).optional(),
   web: z.boolean().default(false),
 })
+
+// One line, because it goes to a program that reads line by line.
+const Code = z.object({ code: z.string().trim().regex(/^[\x21-\x7e]{1,2000}$/) })
+const readCode = (body: unknown) => { const x = Code.safeParse(body); if (!x.success) throw new UserError('That is not a sign-in code. Copy it again from the Claude page.'); return x.data.code }
+
+/** Whether the person is at the computer that runs the app, and not on the network or behind a proxy. */
+function isHere(req: FastifyRequest): boolean {
+  const { host = '' } = req.headers
+  const proxied = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'via'].some(h => h in req.headers)
+  return LOCAL.test(host) && /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '') && !proxied
+}
 
 const json = (text: string): unknown => { try { return JSON.parse(text) } catch { throw new UserError('The request was not valid.') } }
 
@@ -56,7 +68,8 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
   const store = new Store(join(resolve(dataDir), 'inkcell.db'))
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
   const books = new Books(store, cwd)
-  app.addHook('preClose', async () => { await books.shutdown() })
+  const signIn = new SignIn(cwd)
+  app.addHook('preClose', async () => { await Promise.all([books.shutdown(), signIn.cancel()]) })
   app.addHook('onClose', async () => { store.close() })
 
   // Only the expected addresses, and only this app's own page: blocks other websites from reaching it.
@@ -75,7 +88,16 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
 
   await app.register(fastifyMultipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1 } })
 
-  app.get('/api/login', async () => ({ status: await loginStatus() }))
+  app.get('/api/login', async req => {
+    const local = isHere(req)
+    const now = local ? signIn.state() : { signIn: 'none' }
+    return { status: now.signIn === 'waiting' ? 'signed-out' : await loginStatus(), local, ...now }
+  })
+  // There is no sign-in to the app itself, so someone on the network could change whose Claude account it uses.
+  const here = async (req: FastifyRequest) => { if (!isHere(req)) throw new UserError('Signing in only works on the computer that runs InkCell.', 403) }
+  app.post('/api/login', { onRequest: here }, async () => ({ url: await signIn.start() }))
+  app.post('/api/login/code', { onRequest: here }, async (req, reply) => { await signIn.code(readCode(req.body)); return reply.code(204).send() })
+  app.delete('/api/login', { onRequest: here }, async (_req, reply) => { await signIn.cancel(); return reply.code(204).send() })
   app.get('/api/books', async () => store.books())
   app.post('/api/books', async req => ({ id: books.create(Name.parse(req.body).name, Workbook.empty(), 'Created') }))
   app.patch('/api/books/:id', async (req, reply) => { books.rename(Id.parse(req.params).id, Name.parse(req.body).name); return reply.code(204).send() })

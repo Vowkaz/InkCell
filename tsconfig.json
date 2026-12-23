@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2023", "ES2024.Promise", "DOM", "DOM.Iterable"],
     "strict": true, "noUncheckedIndexedAccess": false, "skipLibCheck": true, "noEmit": true, "types": ["node", "vite/client"],
     "allowImportingTsExtensions": true, "jsx": "preserve"
   },

@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 
-const BIN = () => process.env.INKCELL_CLAUDE_BIN || 'claude'
+export const claudeCommand = () => process.env.INKCELL_CLAUDE_BIN || 'claude'
+export const NO_CLAUDE = 'Claude Code was not found. Install it from https://claude.com/claude-code and sign in, then try again.'
 
 /** The user's own login is used. API keys and settings of a surrounding Claude Code session are left out. */
 export function claudeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -16,7 +17,7 @@ export type Login = 'ready' | 'signed-out' | 'missing'
 
 export function loginStatus(): Promise<Login> {
   return new Promise(resolve => {
-    execFile(BIN(), ['auth', 'status'], { env: claudeEnv(), timeout: 15_000 }, (err, stdout) => {
+    execFile(claudeCommand(), ['auth', 'status'], { env: claudeEnv(), timeout: 15_000 }, (err, stdout) => {
       if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return resolve('missing')
       try { resolve(JSON.parse(stdout).loggedIn ? 'ready' : 'signed-out') } catch { resolve('signed-out') }
     })
@@ -40,7 +41,7 @@ export interface RunOptions {
 export type RunResult = { text: string; session: string } | { error: string }
 
 export function explain(raw: string, resetsAt?: number): string {
-  if (/not logged in|\/login|authentication|oauth|401/i.test(raw)) return 'Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again.'
+  if (/not logged in|\/login|authentication|oauth|401/i.test(raw)) return 'Claude Code is signed out. Sign in, then try again.'
   if (resetsAt || /limit (reached|hit)|hit your .*limit|usage limit|rate.?limit|429/i.test(raw)) {
     const when = resetsAt ? ` It resets at ${new Date(resetsAt * 1000).toLocaleString()}.` : ''
     return `Your Claude subscription limit has been reached.${when}`
@@ -62,7 +63,7 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
     let resetsAt: number | undefined
     let stderr = ''
     let rest = ''
-    const p = spawn(BIN(), args, { env: claudeEnv(), cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const p = spawn(claudeCommand(), args, { env: claudeEnv(), cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
 
     const onLine = (line: string) => {
       let m
@@ -87,8 +88,7 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
     else o.signal.addEventListener('abort', stop, { once: true })
     const finish = (r: RunResult) => { clearTimeout(killer); o.signal.removeEventListener('abort', stop); resolve(r) }
 
-    p.on('error', (e: NodeJS.ErrnoException) => finish({ error: e.code === 'ENOENT'
-      ? 'Claude Code was not found. Install it from https://claude.com/claude-code and sign in, then try again.' : explain(e.message) }))
+    p.on('error', (e: NodeJS.ErrnoException) => finish({ error: e.code === 'ENOENT' ? NO_CLAUDE : explain(e.message) }))
     p.on('close', code => {
       if (rest) onLine(rest)
       if (result && !result.is_error) return finish({ text: result.result ?? '', session })

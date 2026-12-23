@@ -65,7 +65,7 @@ A interface fala cinco idiomas, com trocadilhos próprios em cada um; o Claude r
 
 - Diga o que aconteceu e onde: "Changed C2:C240 in Sales", não "Operation completed".
 - O botão tem o mesmo nome do começo ao fim: "Undo" gera "Undid: …" no histórico.
-- Um erro diz o que fazer: "Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again."
+- Um erro diz o que fazer: "That code did not work. Sign in again to get a new one."
 - Uma tela vazia convida a agir, com um exemplo de pedido real.
 
 ## Iconografia e logotipo

@@ -13,7 +13,7 @@ It uses the Claude subscription you already have, through [Claude Code](https://
 
 ## Install
 
-You need git, Node 22 or later, and Claude Code installed and signed in.
+You need git, Node 22 or later, and Claude Code installed. If it is signed out, InkCell shows a button to sign in with your Claude account.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | sh

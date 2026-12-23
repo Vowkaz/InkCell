@@ -55,6 +55,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/search.ts`: a busca na web, em uma chamada separada
 - `server/documents.ts`: leitura dos PDFs, uma chamada separada para cada um. Servem para criar uma planilha (`/api/pdfs`) ou preencher uma existente (`/api/books/:id/pdfs`)
 - `server/claude.ts`: execução do `claude` e mensagens de erro
+- `server/login.ts`: o login pelo app, com `claude auth login`: mostra o link e repassa o código
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
@@ -66,6 +67,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Regras que não podem quebrar
 
 - **Assinatura, não API:** nunca use chave de API nem o SDK da Anthropic. `claudeEnv` tira `ANTHROPIC_*` do processo. Não use `--bare`, que ignora o login.
+- **O login é do Claude Code:** `server/login.ts` só abre `claude auth login`, mostra o link dele e repassa o código. Nada de OAuth próprio nem `claude setup-token`: a Anthropic não deixa um app guardar ou intermediar tokens. Só funciona no próprio computador (`isHere`), porque quem está na rede poderia trocar a conta.
 - **O Claude que vê a planilha não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
 - **A busca na web é a única exceção, e roda separada:** `server/search.ts` abre outro `claude` só com `WebSearch`, que recebe as perguntas e nunca a planilha. Só com `Web` ligado no pedido, e uma rodada por pedido: uma segunda deixaria um texto da web mandar dados da planilha para fora.
 - **PDF é lido em chamada própria, sem ferramentas:** `server/documents.ts` manda um PDF por vez, sem a planilha e com `--no-session-persistence`, para não ficar cópia no disco. O app também não guarda o PDF. Pedido com PDFs nunca usa a web, mesmo com `Web` ligado: um PDF não pode mandar dados para fora numa busca. Linha malformada na leitura recusa o PDF inteiro, para nenhum valor sumir calado.

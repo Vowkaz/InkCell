@@ -58,7 +58,7 @@ main() {
   if ! command -v claude >/dev/null 2>&1; then
     say "" "Claude Code was not found. InkCell opens without it, but requests need it: https://claude.com/claude-code" "After installing it, run this installer again."
   elif ! claude auth status </dev/null >/dev/null 2>&1; then
-    say "" "Claude Code is signed out. Run claude in a terminal and sign in with /login."
+    say "" "Claude Code is signed out. Sign in from InkCell, or run claude in a terminal and use /login."
   fi
 
   if [ "$service" = no ]; then
