@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheets: a planilha que o Claude edita</title>
+<meta name="description" content="Planilha que roda no seu computador. Você pede, o Claude edita, e o que mudou fica amarelo.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f9dbe2' d='M0 0h11v16H0z'/%3E%3Cpath fill='%23ffe45c' d='M5 4h9v12H5z'/%3E%3Cpath fill='%23202995' d='M8 0h8v9H8z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="tokens.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--sheet); color: var(--ink); font: 450 15px/24px var(--font-mono); }
+a { color: var(--carbon); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--carbon); outline-offset: 2px; }
+.scape { display: block; width: 100%; height: 420px; object-fit: cover; object-position: left; image-rendering: pixelated; }
+main, footer { max-width: 1040px; margin: 0 auto; padding: 0 var(--space-4); }
+h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+h2 { display: flex; gap: 1ch; margin: 64px 0 var(--space-4); font-size: 16px; line-height: 24px; white-space: nowrap; overflow: hidden; }
+h2::before { content: '--' / ''; color: var(--edge); }
+h2::after { content: '------------------------------------------------------------------------------------------------------------------------' / ''; color: var(--edge); font-weight: 400; }
+p { max-width: 72ch; margin: 0 0 var(--space-3); }
+code { font: inherit; }
+.pitch { margin: var(--space-10) 0 var(--space-3); font-size: 24px; line-height: 34px; font-weight: 650; text-wrap: balance; }
+.pitch::before { content: '> ' / ''; color: var(--carbon); }
+.links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: var(--space-6) 0 0; }
+.links a { padding: var(--space-1) 0; font-weight: 650; text-decoration: none; }
+.links a::before { content: '[ ' / ''; }
+.links a::after { content: ' ]' / ''; }
+.links a:hover { background: var(--carbon); color: var(--on-carbon); }
+
+/* The app itself: the white sheet, and the conversation floating over it. */
+.demo { position: relative; margin: var(--space-10) 0 0; padding: 0 0 72px; }
+.sheet { width: 100%; border-collapse: collapse; border: 1px solid var(--ink); background: var(--sheet); font: 450 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
+.sheet th, .sheet td { height: 32px; padding: 0 var(--space-2); border: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.sheet thead th, .sheet tbody th { background: var(--frame); color: var(--ink-soft); font: 450 13px/18px var(--font-mono); text-align: center; }
+.sheet tbody th { width: 44px; }
+.sheet .n { text-align: right; }
+.sheet .new { background: var(--canary); color: var(--ink); }
+.sheet .head td, .sheet .sum td { font-weight: 650; }
+.sheet .rest { width: 38%; }
+.talk { position: absolute; right: var(--space-6); bottom: 0; width: 344px; padding: var(--space-4); border: 1px solid var(--ink); background: var(--note); box-shadow: var(--shadow-float); font-size: 14px; line-height: 21px; }
+.talk p { margin: 0 0 var(--space-2); }
+.asked { color: var(--carbon); font-weight: 650; }
+.asked::before { content: '> ' / ''; }
+.talk ul { margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.talk li::before { content: '├─ ' / ''; color: var(--ink-soft); }
+.talk li:last-child::before { content: '└─ ' / ''; }
+.mark { padding: 3px var(--space-1); background: var(--canary); color: var(--ink); }
+
+.steps { display: grid; gap: var(--space-3); max-width: 76ch; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { display: grid; grid-template-columns: 4ch 1fr; counter-increment: step; }
+.steps li::before { content: counter(step) '.'; color: var(--carbon); font-weight: 700; }
+dl { display: grid; grid-template-columns: 22ch minmax(0, 1fr); gap: var(--space-2) var(--space-6); margin: 0; }
+dt { font-weight: 650; }
+dd { max-width: 66ch; margin: 0; }
+pre { max-width: 100%; margin: var(--space-4) 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--edge); background: var(--frame); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: all; }
+.mono dt { font-weight: 450; }
+.mono { grid-template-columns: max-content minmax(0, 1fr); }
+footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-soft); }
+@media (max-width: 860px) {
+  .demo { padding: 0; }
+  .sheet .rest { display: none; }
+  .talk { position: static; width: auto; margin: -1px var(--space-1) 0 0; }
+}
+@media (max-width: 600px) {
+  .scape { height: 280px; }
+  .pitch { font-size: 20px; line-height: 30px; }
+  .sheet { font-size: 13px; }
+  .sheet th, .sheet td { padding: 0 var(--space-1); }
+  .sheet tbody th { width: 28px; }
+  dl, .mono { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  dd { margin-bottom: var(--space-3); }
+}
+</style>
+</head>
+<body>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="img/small-night.png">
+  <source media="(max-width: 600px)" srcset="img/small-day.png">
+  <source media="(prefers-color-scheme: dark)" srcset="img/wide-night.png">
+  <img class="scape" src="img/wide-day.png" width="640" height="140" alt="">
+</picture>
+<main>
+  <h1>Sheets</h1>
+  <p class="pitch">Você pede, eu planilho. O que mudar fica amarelo.</p>
+  <p>Sheets é uma planilha que roda no seu computador e é editada pelo Claude, com a sua própria assinatura. Não gostou da mudança? Desfaça.</p>
+  <p class="links"><a href="#instalar">Instalar</a><a href="https://github.com/Vowkaz/sheets">Código no GitHub</a></p>
+
+  <div class="demo">
+    <table class="sheet" aria-label="Exemplo de planilha: a coluna Total e a linha de soma acabaram de mudar">
+      <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th class="rest">E</th></tr></thead>
+      <tbody>
+        <tr class="head"><th>1</th><td>Item</td><td class="n">Qtd.</td><td class="n">Preço</td><td class="n new">Total</td><td class="rest"></td></tr>
+        <tr><th>2</th><td>Café</td><td class="n">4</td><td class="n">18,90</td><td class="n new">75,60</td><td class="rest"></td></tr>
+        <tr><th>3</th><td>Pão</td><td class="n">30</td><td class="n">0,80</td><td class="n new">24,00</td><td class="rest"></td></tr>
+        <tr><th>4</th><td>Leite</td><td class="n">12</td><td class="n">5,40</td><td class="n new">64,80</td><td class="rest"></td></tr>
+        <tr><th>5</th><td>Banana</td><td class="n">6</td><td class="n">7,50</td><td class="n new">45,00</td><td class="rest"></td></tr>
+        <tr class="sum"><th>6</th><td class="new">Soma</td><td class="new"></td><td class="new"></td><td class="n new">209,40</td><td class="rest"></td></tr>
+        <tr><th>7</th><td></td><td></td><td></td><td></td><td class="rest"></td></tr>
+        <tr><th>8</th><td></td><td></td><td></td><td></td><td class="rest"></td></tr>
+      </tbody>
+    </table>
+    <div class="talk" role="group" aria-label="Exemplo de conversa">
+      <p class="asked">Calcule o total de cada item e some tudo no fim</p>
+      <p>Feito. Tá na célula.</p>
+      <ul><li>Mudou D1:D5 em Compras</li><li>Mudou A6:D6 em Compras</li></ul>
+      <span class="mark">9 células mudaram</span>
+    </div>
+  </div>
+
+  <h2>O que acontece quando você pede</h2>
+  <ol class="steps">
+    <li><span>O Claude lê o pedido e a planilha, e escreve um script.</span></li>
+    <li><span>O app roda o script numa cópia, isolado: sem arquivos, sem rede, sem terminal.</span></li>
+    <li><span>O Claude confere o resultado. Se algo saiu errado, corrige e testa de novo, até 4 vezes.</span></li>
+    <li><span>Deu certo, a sua planilha muda. Não deu, ela fica como estava.</span></li>
+  </ol>
+
+  <h2>O que dá para fazer</h2>
+  <dl>
+    <dt>Pedir no chat</dt><dd>Fórmulas, formatação, abas novas, ou só uma pergunta sobre os dados.</dd>
+    <dt>Editar à mão</dt><dd>Digitar, colar, limpar e ajustar colunas e linhas.</dd>
+    <dt>Usar tabelas</dt><dd>Ordenar e filtrar pelo cabeçalho. O filtro só esconde: nada é apagado.</dd>
+    <dt>Abrir arquivos</dt><dd>Entra e sai em .xlsx e .csv. Imagens, gráficos, macros e células mescladas não são mantidos.</dd>
+    <dt>Ler PDFs</dt><dd>Até 20 por vez, para criar uma planilha ou preencher a sua, com uma lista do que conferir.</dd>
+    <dt>Buscar na web</dt><dd>Só quando você liga o botão Web. A busca recebe as perguntas, nunca a planilha.</dd>
+    <dt>Desfazer</dt><dd>Sua ou do Claude, toda mudança vai para o histórico, que guarda as últimas 200 versões.</dd>
+  </dl>
+
+  <h2 id="instalar">Instalar</h2>
+  <p>Você precisa de git, Node 22 ou mais novo e do <a href="https://claude.com/claude-code">Claude Code</a> instalado e com login. Depois, rode no terminal:</p>
+  <pre>curl -fsSL https://raw.githubusercontent.com/Vowkaz/sheets/main/install.sh | sh</pre>
+  <p>No Linux com systemd, o Sheets já sai ligado e volta quando você entra na sua conta. Nos outros casos, o instalador mostra como iniciar. Abra <a href="http://localhost:4680">localhost:4680</a> e faça um pedido.</p>
+  <p>Para atualizar, rode o mesmo comando. Para cuidar do serviço:</p>
+  <dl class="mono">
+    <dt><code>systemctl --user status sheets</code></dt><dd>mostra se está ligado</dd>
+    <dt><code>systemctl --user restart sheets</code></dt><dd>reinicia</dd>
+    <dt><code>systemctl --user stop sheets</code></dt><dd>desliga</dd>
+  </dl>
+
+  <h2>Seus dados</h2>
+  <p>As planilhas ficam no seu computador, em <code>~/.local/share/sheets</code>. O que o Claude precisa ler para atender um pedido, inclusive os PDFs, vai para a Anthropic pela sua conta. O Sheets não usa chave de API.</p>
+  <p>O app só responde ao próprio computador e não tem senha. Se você o abrir para a rede, quem chegar até ele pode ler, mudar e apagar suas planilhas.</p>
+
+  <h2>Usar com um agente de IA</h2>
+  <p>Um agente que roda comandos no mesmo computador também pode criar e editar planilhas. Entregue a ele o <a href="https://github.com/Vowkaz/sheets/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>
+</main>
+<footer>Software livre, sob a <a href="https://github.com/Vowkaz/sheets/blob/main/LICENSE">GPL-3.0</a>.</footer>
+</body>
+</html>

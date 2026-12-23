@@ -1,0 +1,65 @@
+/* Generated from design-system/project/tokens.json by scripts/tokens.ts */
+:root {
+  color-scheme: light;
+  --sheet: #ffffff;
+  --frame: #eceef6;
+  --note: #fff6cf;
+  --rose-deep: #efb9c6;
+  --canary: #ffe45c;
+  --carbon: #202995;
+  --on-carbon: #ffffff;
+  --carbon-wash: #c5c8e0;
+  --ink: #191a2c;
+  --ink-soft: #53556e;
+  --rule: #d5d8e6;
+  --edge: #7a7d98;
+  --alert: #b3202c;
+  --shadow-float: 6px 6px 0 rgba(25,26,44,0.22);
+  --space-1: 6px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 18px;
+  --space-6: 24px;
+  --space-10: 40px;
+  --radius-0: 0px;
+  --radius-1: 0px;
+  --radius-2: 0px;
+  --font-sans: "Archivo Variable", Archivo, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "IBM Plex Mono", "Adwaita Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme=light]) {
+  color-scheme: dark;
+  --sheet: #15161f;
+  --frame: #20222e;
+  --note: #2a2614;
+  --rose-deep: #5a3341;
+  --canary: #4f4300;
+  --carbon: #a6afff;
+  --on-carbon: #15161f;
+  --carbon-wash: #2a2f5c;
+  --ink: #eeeef6;
+  --ink-soft: #b3b5cb;
+  --rule: #33364a;
+  --edge: #7f83a0;
+  --alert: #ff9c9c;
+  --shadow-float: 6px 6px 0 rgba(0,0,0,0.6);
+}
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --sheet: #15161f;
+  --frame: #20222e;
+  --note: #2a2614;
+  --rose-deep: #5a3341;
+  --canary: #4f4300;
+  --carbon: #a6afff;
+  --on-carbon: #15161f;
+  --carbon-wash: #2a2f5c;
+  --ink: #eeeef6;
+  --ink-soft: #b3b5cb;
+  --rule: #33364a;
+  --edge: #7f83a0;
+  --alert: #ff9c9c;
+  --shadow-float: 6px 6px 0 rgba(0,0,0,0.6);
+}
