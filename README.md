@@ -2,16 +2,43 @@
 
 A spreadsheet app that runs on your computer and is edited by Claude. You select cells and ask; Claude makes the change, the changed cells turn yellow, and you can undo it.
 
-## Run it
+## Install
 
-You need Node 22 or later and [Claude Code](https://claude.com/claude-code), installed and signed in.
+You need git, Node 22 or later and [Claude Code](https://claude.com/claude-code), installed and signed in.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Vowkaz/sheets/main/install.sh | sh
+```
+
+It downloads the code to `~/sheets`, builds it and, on Linux with systemd, starts it as a service of your user. Then open http://localhost:4680. Run the same command again to update. Without systemd it only installs, and says how to start it.
+
+To choose the folder or the port, put them before `sh`: `curl ... | SHEETS_DIR=~/apps/sheets PORT=5000 sh`.
+
+### The service
+
+The service starts when you sign in. To start it with the computer, before you sign in, also run `loginctl enable-linger`.
+
+| To | Run |
+| --- | --- |
+| See if it is on | `systemctl --user status sheets` |
+| Start, stop or restart it | `systemctl --user start sheets` (or `stop`, `restart`) |
+| Read its log | `journalctl --user -u sheets -f` |
+| Turn this off for good | `systemctl --user disable --now sheets` |
+
+### Run it by hand
+
+In a copy of the code, with the service stopped, because both use the same port:
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open http://localhost:4680.
+It runs while that terminal is open. Ctrl+C stops it.
+
+## Use it from an AI agent
+
+An agent that runs commands on this computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules. There is no sign-in, so any agent or program running here can also delete workbooks.
 
 ## How it works
 
