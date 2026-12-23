@@ -2,8 +2,11 @@
 import { onMounted, ref, useTemplateRef } from 'vue'
 import type { BookInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import LangButton from './LangButton.vue'
+import { t, when } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelScape from './PixelScape.vue'
+import ThemeButton from './ThemeButton.vue'
 
 const books = ref<BookInfo[] | null>(null)
 const error = ref('')
@@ -20,7 +23,7 @@ async function attempt(fn: () => Promise<void>) {
 }
 const load = () => attempt(async () => { books.value = await api<BookInfo[]>('GET', '/books') })
 const go = (id: number) => { location.hash = `book-${id}` }
-const create = () => attempt(async () => go((await api<{ id: number }>('POST', '/books', { name: 'Untitled workbook' })).id))
+const create = () => attempt(async () => go((await api<{ id: number }>('POST', '/books', { name: t.value.untitled })).id))
 const open = (file?: File | null) => file && attempt(async () => {
   const form = new FormData()
   form.append('file', file)
@@ -46,31 +49,32 @@ onMounted(() => { document.title = 'Sheets'; void load() })
     <PixelScape />
     <div class="desk">
       <div class="intro">
-        <p>Ask for the change. See exactly what changed.</p>
+        <p>{{ t.pitch }}</p>
         <div class="actions">
-          <button class="btn primary" :disabled="busy" @click="create">New workbook</button>
-          <button class="btn" :disabled="busy" @click="picker!.click()">Open .xlsx or .csv</button>
+          <button class="btn primary" :disabled="busy" @click="create">{{ t.create }}</button>
+          <button class="btn" :disabled="busy" @click="picker!.click()">{{ t.open }}</button>
+          <div class="settings"><ThemeButton class="btn quiet" /><LangButton class="btn quiet" /></div>
           <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
         </div>
       </div>
       <LoginNotice />
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
-      <h2 v-if="books" class="rule">Workbooks</h2>
+      <h2 v-if="books" class="rule">{{ t.workbooks }}</h2>
       <ul v-if="books?.length" class="booklist">
         <li v-for="b in books" :key="b.id">
           <a :href="`#book-${b.id}`">{{ b.name }}</a>
           <span class="dots" aria-hidden="true">{{ '.'.repeat(200) }}</span>
-          <time>{{ new Date(b.updatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
-          <button class="btn quiet" :aria-label="`Delete ${b.name}`" @click="askDelete(b)">Delete</button>
+          <time>{{ when(b.updatedAt) }}</time>
+          <button class="btn quiet" :aria-label="t.deleteOf(b.name)" @click="askDelete(b)">{{ t.delete }}</button>
         </li>
       </ul>
-      <p v-else-if="books">No workbooks yet. Start a new one, or drop a spreadsheet file here.</p>
+      <p v-else-if="books">{{ t.none }}</p>
     </div>
     <dialog ref="confirm" aria-labelledby="del-title">
-      <header><h2 id="del-title" class="rule">Delete workbook</h2></header>
+      <header><h2 id="del-title" class="rule">{{ t.deleteTitle }}</h2></header>
       <div class="body">
-        <p>“{{ doomed?.name }}”, its history and its conversation will be deleted. This cannot be undone.</p>
-        <div class="choices"><button class="btn" @click="confirm!.close()">Keep</button><button class="btn danger" @click="remove">Delete workbook</button></div>
+        <p>{{ t.deleteBody(doomed?.name ?? '') }}</p>
+        <div class="choices"><button class="btn" @click="confirm!.close()">{{ t.keep }}</button><button class="btn danger" @click="remove">{{ t.deleteYes }}</button></div>
       </div>
     </dialog>
   </main>

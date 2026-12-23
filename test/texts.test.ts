@@ -1,0 +1,31 @@
+import { expect, it } from 'vitest'
+import { type Lang, texts, translate } from '../web/src/texts.ts'
+
+const messages = [
+  'Done.', 'Stopped. No changes were kept.', 'No changes were kept.', 'Something went wrong in the app. No changes were kept.',
+  'Claude did not return a script. Try again.', 'This needs the web. Turn on Web and send it again.', 'Nothing was found.', 'Not searched: a request can look up 5 questions.',
+  'Claude asked for a web search too late, after writing the script. Send the request again.\n\nNo changes were kept.', 'This needs the web. Turn on Web and send it again.\n\nNo changes were kept.',
+  'The result still was not right after 4 tries.', 'This workbook does not exist.', 'Your Claude subscription limit has been reached. It resets at 12/23/2026, 5:00:00 PM.',
+  'Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again.', 'Claude stopped with an error: exit code 1',
+  '"Big" is too large. The limit is 100000 rows and 500 columns.', '1 formula could not be calculated here and shows an error. Ask Claude to rewrite it.',
+  '3 formulas could not be calculated here and show an error. Ask Claude to rewrite them.', 'Merged cells were split; the value stays in the first cell.',
+  'Opened budget.xlsx', 'Created', 'Undid: Edited A1 in Sheet1', 'Pasted C16:L16 in Sheet1', 'Cleared A1 in Sheet1',
+  'Changed A1, A3:M4 and 10 more ranges in Sheet1', 'Recalculated D2 in Sheet1', 'Sorted A1:B9 in Sheet1', 'Resized columns in Sheet1',
+  'Inserted 1 row in Sheet1', 'Deleted 3 columns in Sheet1', 'Added tab Extra', 'Renamed tab Old to New', 'Deleted tab Old',
+]
+it('translates every message of the server', () => {
+  for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {
+    const said = translate(texts[lang], m)
+    expect(said, `${lang}: ${m}`).not.toBe(m)
+    expect(said, `${lang}: ${m}`).not.toMatch(/undefined|more ranges|No changes/)
+  }
+})
+it('keeps names, numbers and ranges', () => {
+  expect(translate(texts.pt, 'Changed A1, A3:M4 and 10 more ranges in Contas in dia')).toBe('Mudou A1, A3:M4 e mais 10 intervalos em Contas in dia')
+  expect(translate(texts.pt, 'Undid: Pasted C16:L16 in Resumo')).toBe('Desfez: Colou C16:L16 em Resumo')
+  expect(translate(texts.pt, 'Claude stopped with an error: exit code 1\n\nNo changes were kept.')).toBe('O Claude parou com um erro: exit code 1\n\nNada mudou na planilha.')
+})
+it('leaves alone what Claude wrote', () => {
+  const words = 'O CDI de janeiro foi 1,16%.\nChanged my mind in the end.'
+  expect(translate(texts.pt, words)).toBe(words)
+})

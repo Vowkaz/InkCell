@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { cellName, colName, rectName } from '../../shared/a1.ts'
+import { splitDelimited } from '../../shared/delimited.ts'
 import { display, editable, typedNumber } from '../../shared/format.ts'
 import type { CellView, Change, Rect, TabInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { t } from './lang.ts'
+import { dark } from './theme.ts'
 
 const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean }>()
 const emit = defineEmits<{ select: [Rect]; error: [string] }>()
@@ -106,7 +109,6 @@ watch([shownRows, shownCols, () => props.version, () => props.tab.name], load, {
 watch(sel, x => emit('select', x), { immediate: true })
 watch(() => props.locked, on => { if (on) editing.value = null })
 
-const dark = ref(matchMedia('(prefers-color-scheme: dark)').matches)
 const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
 const here = computed(() => props.changes.filter(x => x.tab === props.tab.name))
 const changed = (r: number, c: number) => here.value.some(x => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2)
@@ -168,10 +170,14 @@ const usedCol = () => Math.max(props.tab.cols - 1, 0)
 function pickCol(c: number, extend: boolean) { if (!extend) { anchor.r = 0; anchor.c = c } focus.r = usedRow(); focus.c = c }
 function pickRow(r: number, extend: boolean) { if (!extend) { anchor.r = r; anchor.c = 0 } focus.r = r; focus.c = usedCol() }
 
-async function edit(r: number, c: number) {
-  if (props.locked) return emit('error', 'Claude is still working. Wait for it to finish, or stop it.')
+function busy() {
+  if (props.locked) emit('error', t.value.server.busy)
+  return props.locked
+}
+async function edit(r: number, c: number, text = editable(cell(r, c))) {
+  if (busy()) return
   pick(r, c)
-  editing.value = { r, c, text: editable(cell(r, c)) }
+  editing.value = { r, c, text }
   await nextTick()
   editor.value?.[0]?.focus({ preventScroll: true })
   editor.value?.[0]?.select()
@@ -190,13 +196,38 @@ async function save(move = 0) {
 function editActive() { reveal(anchor.r, anchor.c); measure(); void edit(anchor.r, anchor.c) }
 function cancel() { editing.value = null; scroller.value?.focus({ preventScroll: true }) }
 
+/** What was last copied here: the clipboard only has the text as shown, such as "R$ 10,00". */
+let copied: { text: string; rows: string[][] } | null = null
 async function copy() {
   const x = { ...sel.value, r2: Math.min(sel.value.r2, usedRow()), c2: Math.min(sel.value.c2, usedCol()) }
   if (x.r2 < x.r1 || x.c2 < x.c1) return
   try {
     const { cells } = await api<{ cells: CellView[][] }>('GET', query(x))
-    await navigator.clipboard.writeText(cells.map(r => r.map(v => { const s = display(v, lang); return /[\t\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join('\t')).join('\n'))
-  } catch (e) { emit('error', `Could not copy: ${(e as Error).message}`) }
+    const text = cells.map(r => r.map(v => { const s = display(v, lang); return /[\t\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join('\t')).join('\n')
+    await navigator.clipboard.writeText(text)
+    copied = { text, rows: cells.map(r => r.map(v => editable({ ...v, f: undefined }))) }
+  } catch (e) { emit('error', t.value.noCopy((e as Error).message)) }
+}
+async function paste(e: ClipboardEvent) {
+  // Pasting into the chat, the workbook name or an open cell is the browser's job.
+  if (document.activeElement !== scroller.value) return
+  const text = e.clipboardData?.getData('text/plain').replace(/\r\n?/g, '\n')
+  if (!text) return
+  e.preventDefault()
+  if (busy()) return
+  const x = { ...sel.value }
+  let rows = text === copied?.text ? copied.rows : splitDelimited(text, '\t').map(r => r.map(v => typedNumber(v, lang)))
+  // One value fills the whole selection.
+  if (rows.length === 1 && rows[0].length === 1) rows = Array.from({ length: x.r2 - x.r1 + 1 }, () => Array(x.c2 - x.c1 + 1).fill(rows[0][0]))
+  try {
+    await api('POST', `/books/${props.book}/paste`, { tab: props.tab.name, r: x.r1, c: x.c1, rows })
+    anchor.r = x.r1; anchor.c = x.c1
+    focus.r = x.r1 + rows.length - 1; focus.c = x.c1 + Math.max(...rows.map(r => r.length)) - 1
+  } catch (err) { emit('error', t.value.noPaste((err as Error).message)) }
+}
+async function clear() {
+  if (busy()) return
+  try { await api('POST', `/books/${props.book}/clear`, { tab: props.tab.name, range: sel.value }) } catch (e) { emit('error', (e as Error).message) }
 }
 function key(e: KeyboardEvent) {
   if (editing.value) return
@@ -209,6 +240,9 @@ function key(e: KeyboardEvent) {
   const m = moves[e.key]
   if (m) { pick(focus.r + m[0], focus.c + m[1], e.shiftKey); reveal(focus.r, focus.c) }
   else if (e.key === 'Enter' || e.key === 'F2') void edit(anchor.r, anchor.c)
+  else if (e.key === 'Delete' || e.key === 'Backspace') void clear()
+  // Typing replaces the cell. The key is not cancelled, so it lands in the input that just opened, accents included.
+  else if (!e.isComposing && (e.key === 'Dead' || (e.key.length === 1 && (e.getModifierState('AltGraph') || (!ctrl && !e.altKey))))) return void edit(anchor.r, anchor.c, '')
   else if (ctrl && e.key.toLowerCase() === 'a') { anchor.r = anchor.c = 0; focus.r = usedRow(); focus.c = usedCol() }
   else if (ctrl && e.key.toLowerCase() === 'c') void copy()
   else return
@@ -216,25 +250,23 @@ function key(e: KeyboardEvent) {
 }
 
 const measure = () => { const el = scroller.value!; view.top = el.scrollTop; view.left = el.scrollLeft; view.w = el.clientWidth; view.h = el.clientHeight }
-const scheme = matchMedia('(prefers-color-scheme: dark)')
 const onSmall = () => { pinned.value = small.matches }
-const onScheme = () => { dark.value = scheme.matches }
 let sizes: ResizeObserver
 onMounted(() => {
   sizes = new ResizeObserver(measure)
   sizes.observe(scroller.value!)
   addEventListener('pointerup', up)
-  scheme.addEventListener('change', onScheme)
+  document.addEventListener('paste', paste)
   small.addEventListener('change', onSmall)
 })
-onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); scheme.removeEventListener('change', onScheme); small.removeEventListener('change', onSmall) })
+onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); document.removeEventListener('paste', paste); small.removeEventListener('change', onSmall) })
 
 async function show(x: Rect) { await nextTick(); pick(x.r1, x.c1); reveal(x.r1, x.c1) }
 defineExpose({ show })
 </script>
 
 <template>
-  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" :aria-label="`Edit ${cellName(anchor.r, anchor.c)}`" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button></div>
+  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button></div>
   <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
     <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${(rows + 1) * ROW}px` }">
       <div class="heads" role="row">
@@ -244,7 +276,7 @@ defineExpose({ show })
       <div v-for="r in shownRows" :key="r" class="line" role="row" :aria-rowindex="r + 1" :style="{ top: `${(r + 1) * ROW}px`, width: `${total}px` }">
         <div class="rowhead" role="rowheader" :class="{ on: r >= sel.r1 && r <= sel.r2 }" @click="pickRow(r, $event.shiftKey)">{{ r + 1 }}</div>
         <template v-for="c in shownCols" :key="c">
-          <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" :class="['celledit', { pin: pin(c) }]" :aria-label="`Edit ${cellName(r, c)}`" :style="{ ...place(c), width: `${Math.max(width(c), 220)}px` }"
+          <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" :class="['celledit', { pin: pin(c) }]" :aria-label="t.edit(cellName(r, c))" :style="{ ...place(c), width: `${Math.max(width(c), 220)}px` }"
             @keydown.enter.prevent.stop="save(1)" @keydown.esc.stop="cancel" @keydown.tab.prevent="save()" @blur="save()">
           <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template></div>
         </template>

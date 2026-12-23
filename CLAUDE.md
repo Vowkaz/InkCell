@@ -1,6 +1,6 @@
 # Sheets
 
-Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe só para corrigir uma célula por vez.
+Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco e limpar a seleção.
 
 ## Os dois passos de um pedido
 
@@ -52,6 +52,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/context.ts`: como a planilha é descrita para ele
 - `server/script-api.ts`: a API dos scripts e a documentação dela, que vai no prompt
 - `server/sandbox.ts`, `server/sandbox-worker.ts`: execução isolada e relatório para a conferência
+- `server/search.ts`: a busca na web, em uma chamada separada
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
@@ -62,7 +63,8 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Regras que não podem quebrar
 
 - **Assinatura, não API:** nunca use chave de API nem o SDK da Anthropic. `claudeEnv` tira `ANTHROPIC_*` do processo. Não use `--bare`, que ignora o login.
-- **O Claude não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
+- **O Claude que vê a planilha não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
+- **A busca na web é a única exceção, e roda separada:** `server/search.ts` abre outro `claude` só com `WebSearch`, que recebe as perguntas e nunca a planilha. Só com `Web` ligado no pedido, e uma rodada por pedido: uma segunda deixaria um texto da web mandar dados da planilha para fora.
 - **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
 - **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
@@ -76,7 +78,10 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - Rosa é só da conversa, amarelo só do que mudou agora, azul-carbono da seleção e das ações.
 - Arte em pixels só na tela inicial, na conversa vazia e nas etapas do Claude: `web/src/scape.ts` (cidade com dithering) e `web/src/art.ts` (3D em ASCII e desenhos). É código próprio, sem biblioteca; não copie componentes pagos. Precisa parar com `prefers-reduced-motion` e nunca ser a única forma de dizer algo.
 - O app todo tem cara de terminal: fonte monoespaçada, botões entre colchetes, títulos com traços (`rule`) e caixas com `+` (`box`). Só o conteúdo das células fica na Archivo, sem enfeite.
-- Textos da interface em inglês. O Claude responde no idioma da pessoa.
+- Textos da interface só em `web/src/texts.ts`, em cinco idiomas (inglês, português, chinês, russo e japonês). Não são traduções literais: cada idioma tem as suas brincadeiras, mas a piada nunca esconde o que o botão faz, o que será perdido ou como resolver um erro. O português é o que importa mais.
+- O servidor escreve e guarda mensagens em inglês. Mensagem nova precisa de uma regra em `texts.ts` e de um caso em `test/texts.test.ts`.
+- O Claude responde no idioma da pessoa.
+- O tema vem de `web/src/theme.ts`, nunca de `prefers-color-scheme` direto.
 - Confira nos temas claro e escuro e em tela estreita.
 - `web/src/tokens.css` é gerado: não edite à mão.
 

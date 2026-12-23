@@ -17,16 +17,21 @@ Open http://localhost:4680.
 
 - **Step 1, write:** Claude gets your request and the workbook, and answers with a script.
 - **Step 2, check:** the app runs the script on a copy and shows Claude the result. If it is wrong, Claude corrects the script and it runs again from the original, up to 4 times.
-- You see "Done." and what changed. The script is there to open if you want it.
+- You see "Done." and what changed, including totals that were recalculated in other cells and tabs. The script is there to open if you want it.
+- Turn on **Web** below the message box to let a request look up facts such as rates and indexes. The questions go to a separate Claude that can only search and never gets the workbook. You see the questions, the links, and a note when sources disagree or a value was not found. Values do not update on their own.
 - Requests run your own `claude` command with your own login. The app holds no API key and removes `ANTHROPIC_*` variables from that process.
-- Claude has no tools, and your hooks and plugins are off. Scripts run in an isolated interpreter (QuickJS) that only reaches the workbook: no files, network or shell.
+- The Claude that reads the workbook has no tools, and your hooks and plugins are off. Scripts run in an isolated interpreter (QuickJS) that only reaches the workbook: no files, network or shell.
 - A request is saved whole or not at all. If it fails or you stop it, the workbook stays as it was.
-- Double-click a cell for a quick fix by hand.
+- For a quick fix by hand, select a cell and type, or double-click it to edit what is there. You can also paste cells from another spreadsheet, and Delete empties the selection. Each of these can be undone.
 - Files: `.xlsx` and `.csv`, in and out. Images, charts, macros and merged cells are not kept.
+
+## Language and theme
+
+The interface speaks English, Brazilian Portuguese, Chinese, Russian and Japanese, and starts in the language of your browser. The puns are different in each one, and we apologise for all of them. The theme follows your device until you pick one. Numbers and dates in cells follow your browser, not this choice.
 
 ## Your data
 
-Workbooks are stored in `~/.local/share/sheets`, outside this folder. By default the server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. Claude Code also keeps its own local record of the conversations.
+Workbooks are stored in `~/.local/share/sheets`, outside this folder. By default the server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. With Web on, the search questions Claude writes also leave this computer, and they can mention what is in your cells. Claude Code also keeps its own local record of the conversations.
 
 `PORT` and `SHEETS_DATA` change the port and the data folder.
 

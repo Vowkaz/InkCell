@@ -28,7 +28,7 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", "IBM Plex Mono", "Adwaita Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
-:root {
+:root:not([data-theme=light]) {
   color-scheme: dark;
   --sheet: #15161f;
   --frame: #20222e;
@@ -45,4 +45,21 @@
   --alert: #ff9c9c;
   --shadow-float: 6px 6px 0 rgba(0,0,0,0.6);
 }
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --sheet: #15161f;
+  --frame: #20222e;
+  --rose: #38202a;
+  --rose-deep: #5a3341;
+  --canary: #4f4300;
+  --carbon: #a6afff;
+  --on-carbon: #15161f;
+  --carbon-wash: #2a2f5c;
+  --ink: #eeeef6;
+  --ink-soft: #b3b5cb;
+  --rule: #33364a;
+  --edge: #7f83a0;
+  --alert: #ff9c9c;
+  --shadow-float: 6px 6px 0 rgba(0,0,0,0.6);
 }

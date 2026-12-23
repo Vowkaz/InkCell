@@ -16,6 +16,12 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btn.primary { background: var(--carbon); border-color: var(--carbon); color: var(--on-carbon); }
 .btn.quiet { border-color: transparent; background: transparent; }
 .btn.danger { color: var(--alert); }
+/* On or off, as a checkbox in a terminal. */
+.btn.toggle::before { content: '[ ]' / ''; white-space: pre; }
+.btn.toggle::after { content: none; }
+.btn.toggle[aria-pressed=true] { background: var(--carbon-wash); }
+.btn.toggle[aria-pressed=true]::before { content: '[x]' / ''; }
+.btn.toggle:not(:disabled):hover { background: var(--ink); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 
 /* Grid */
@@ -65,6 +71,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .steps li::before { content: '├─' / ''; position: absolute; left: 0; }
 .steps li:last-child::before { content: '└─' / ''; }
 .answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Something to know before trusting a value from the web. */
+.caveat { margin: 0; font: 450 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+.caveat::before { content: '! ' / ''; font-weight: 700; }
 .answer.failed { color: var(--alert); }
 .result { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font: 450 13px/18px var(--font-mono); }
 .mark { padding: 3px var(--space-2); border: 0; background: var(--canary); color: var(--ink); font: 550 13px/18px var(--font-mono); cursor: pointer; }
@@ -91,7 +100,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .composer .ask::before { content: '>' / ''; color: var(--carbon); font-weight: 700; }
 .composer textarea { flex: 1; min-width: 0; min-height: 66px; max-height: 220px; padding: 0; border: 0; background: transparent; resize: none; outline: none; field-sizing: content; }
 .composer textarea::placeholder { color: var(--ink-soft); opacity: 1; }
-.composer .row { display: flex; align-items: center; gap: var(--space-2); }
+.composer .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .composer .row > :last-child { margin-left: auto; }
 .ref { justify-self: start; padding: 2px var(--space-2); background: var(--carbon-wash); color: var(--ink); font: 400 13px/18px var(--font-mono); }
 .pick { min-height: 36px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: var(--sheet); font: 550 14px/20px var(--font-mono); cursor: pointer; }

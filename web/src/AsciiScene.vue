@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 import type { Ink, Scene } from './art.ts'
+import { dark } from './theme.ts'
 
 /** Draws a scene on a canvas. Decoration only: whatever it means must also be written as text next to it. */
 const props = defineProps<{ scene: Scene; size: number }>()
@@ -49,10 +50,9 @@ function play() {
   if (still.matches) draw(2.2)
   else frame = requestAnimationFrame(tick)
 }
-const scheme = matchMedia('(prefers-color-scheme: dark)')
-onMounted(() => { play(); still.addEventListener('change', play); scheme.addEventListener('change', play) })
-onUnmounted(() => { cancelAnimationFrame(frame); still.removeEventListener('change', play); scheme.removeEventListener('change', play) })
-watch(() => props.scene, play)
+onMounted(() => { play(); still.addEventListener('change', play) })
+onUnmounted(() => { cancelAnimationFrame(frame); still.removeEventListener('change', play) })
+watch([() => props.scene, dark], play)
 </script>
 
 <template><canvas ref="canvas" class="ascii" aria-hidden="true" :style="{ width: `${scene.cols * size}px`, aspectRatio: `${scene.cols} / ${scene.rows * scene.ratio}` }" /></template>

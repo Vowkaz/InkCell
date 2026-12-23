@@ -6,4 +6,4 @@ const vars = (theme: string) => [...t.color.tokens, ...t.shadow.tokens].map((x: 
 const plain = [...t.spacing.tokens, ...t.radius.tokens].map((x: Token) => `  --${x.name}: ${x.value};`).join('\n')
 writeFileSync('web/src/tokens.css', `/* Generated from design-system/project/tokens.json by scripts/tokens.ts */
 :root {\n  color-scheme: light;\n${vars('light')}\n${plain}\n  --font-sans: ${t.type.families.sans};\n  --font-mono: ${t.type.families.mono};\n}
-@media (prefers-color-scheme: dark) {\n:root {\n  color-scheme: dark;\n${vars('dark')}\n}\n}\n`)
+@media (prefers-color-scheme: dark) {\n:root:not([data-theme=light]) {\n  color-scheme: dark;\n${vars('dark')}\n}\n}\n:root[data-theme=dark] {\n  color-scheme: dark;\n${vars('dark')}\n}\n`)

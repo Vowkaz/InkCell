@@ -18,6 +18,7 @@ Entre a planilha e a conversa há uma linha perfurada, como a de um talão. Ela 
 - Use `ink` para textos e `ink-soft` para apoio, sobre `sheet`, `frame` e `rose`. Sobre `canary` e `carbon-wash`, use só `ink`.
 - `canary` significa "mudou agora". Não use em botões, avisos ou destaques de texto.
 - `alert` vem sempre com uma frase que explica o erro. A cor sozinha não basta.
+- O tema segue o aparelho, e `[ Theme: auto ]` alterna entre automático, claro e escuro. No código, leia `dark` de `web/src/theme.ts`, nunca `prefers-color-scheme`.
 - `rule` é só para linhas da grade. Campos e botões usam `edge`, que tem contraste suficiente para mostrar o controle.
 
 ## Tipografia
@@ -46,7 +47,7 @@ Tudo em volta dos dados parece texto num terminal. As células ficam limpas.
 - **Colchetes** `[ ]`: um botão, uma aba selecionada ou a seleção que vai com o pedido. Sob o mouse, o botão inverte as cores.
 - **Título com traços** `-- Chat -----` (`rule`): começo de um painel, de uma lista ou de um diálogo.
 - **Caixa** `+- - -+` (`box`): onde a pessoa escreve.
-- **`>`**: o que a pessoa pediu ou pode abrir. **`├─ └─`**: o que saiu do pedido. **`[+] [-]`**: abre e fecha.
+- **`>`**: o que a pessoa pediu ou pode abrir. **`├─ └─`**: o que saiu do pedido. **`[+] [-]`**: abre e fecha. **`[ ] [x]`**: liga e desliga.
 - **Barra** `[####....]`: a etapa do pedido, ao lado da frase que diz qual é. Mostra etapas, não porcentagem.
 
 Os sinais vêm do CSS com texto alternativo vazio, para o leitor de tela não os ler.
@@ -59,7 +60,7 @@ Células alteradas aparecem amarelas de imediato, sem piscar. Só a arte em pixe
 
 ## Texto da interface
 
-A interface é em inglês; o Claude responde na língua de quem pede.
+A interface fala cinco idiomas, com trocadilhos próprios em cada um; o Claude responde na língua de quem pede. A graça fica nas frases de apoio. Botões, avisos de perda e erros dizem primeiro o que importa.
 
 - Diga o que aconteceu e onde: "Changed C2:C240 in Sales", não "Operation completed".
 - O botão tem o mesmo nome do começo ao fim: "Undo" gera "Undid: …" no histórico.

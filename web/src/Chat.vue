@@ -4,17 +4,20 @@ import type { BookState, Message, Revision } from '../../shared/types.ts'
 import { phases as scenes } from './art.ts'
 import AsciiScene from './AsciiScene.vue'
 import { countCells } from './changes.ts'
+import { fromServer, t } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
 
 const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
-const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean]; stop: []; show: [Revision]; revert: [number] }>()
+const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [Revision]; revert: [number] }>()
 
 const text = defineModel<string>('text', { required: true })
 const saved = (() => { try { return localStorage.getItem('model') } catch { return null } })()
 const model = ref(['sonnet', 'opus', 'haiku'].includes(saved ?? '') ? saved! : 'sonnet')
 watch(model, m => { try { localStorage.setItem('model', m) } catch { /* only a convenience */ } })
 const withSelection = ref(true)
+/** Off on every visit: a search sends questions out of this computer. */
+const web = ref(false)
 watch(() => props.selection, () => { withSelection.value = true })
 
 interface Turn { key: number; asked?: Message; answer?: Message; revision?: Revision; cells: number }
@@ -37,15 +40,13 @@ const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
 const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
 
 /** Steps done out of the ones a request goes through. A correction writes and runs again. */
-const bars = { writing: 2, running: 4, checking: 6, fixing: 2 }
+const bars = { searching: 1, writing: 2, running: 4, checking: 6, fixing: 2 }
 const bar = (n: number) => `[${'#'.repeat(n)}${'.'.repeat(8 - n)}]`
-const phases = { writing: 'Writing the script', running: 'Running it on a copy', checking: 'Checking the result', fixing: 'Correcting the script' }
-const examples = ['Create a monthly budget with income, expenses and a balance', 'Add a total row at the bottom and format it in bold', 'Find rows that look duplicated and mark them in a new column']
 const box = useTemplateRef('box')
 const talk = useTemplateRef('talk')
 function send() {
   if (!text.value.trim() || props.state.turn || props.pending) return
-  emit('send', text.value.trim(), model.value, withSelection.value)
+  emit('send', text.value.trim(), model.value, withSelection.value, web.value)
 }
 function enter(e: KeyboardEvent) { if (!e.shiftKey && !e.isComposing) { e.preventDefault(); send() } }
 function example(s: string) { text.value = s; box.value?.focus() }
@@ -60,40 +61,51 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
 </script>
 
 <template>
-  <aside class="chat" aria-label="Conversation with Claude">
-    <h2 class="rule">Chat</h2>
+  <aside class="chat" :aria-label="t.chatLabel">
+    <h2 class="rule">{{ t.chat }}</h2>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
       <LoginNotice />
-      <section v-for="t in turns" :key="t.key" class="request">
-        <p v-if="t.asked" class="asked">{{ t.asked.text }}</p>
-        <div v-if="isLive(t)" class="working">
+      <section v-for="x in turns" :key="x.key" class="request">
+        <p v-if="x.asked" class="asked">{{ x.asked.text }}</p>
+        <div v-if="isLive(x)" class="working">
           <AsciiScene :scene="scenes[state.turn!.phase]" :size="5" />
-          <p><span class="bar" aria-hidden="true">{{ bar(bars[state.turn!.phase]) }}</span> <span role="status">{{ phases[state.turn!.phase] }}</span></p>
+          <p><span class="bar" aria-hidden="true">{{ bar(bars[state.turn!.phase]) }}</span> <span role="status">{{ t.phases[state.turn!.phase] }}</span></p>
         </div>
-        <template v-else-if="t.answer">
-          <p class="answer" :class="{ failed: t.answer.status === 'error' }"><PixelSprite v-if="t.revision" name="check" :size="2" /><PixelSprite v-else-if="t.answer.status === 'error'" name="cross" :size="2" />{{ t.answer.text }}</p>
-          <ul v-if="t.answer.steps.length" class="steps"><li v-for="(s, i) in t.answer.steps" :key="i">{{ s }}</li></ul>
-          <div v-if="t.revision" class="result">
-            <button v-if="t.cells" class="mark" @click="emit('show', t.revision)">{{ t.cells.toLocaleString() }} {{ t.cells === 1 ? 'cell' : 'cells' }} changed</button>
-            <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', t.revision.id)">{{ t.revision.id === lastRevision ? 'Undo' : 'Go back to before this' }}</button>
+        <template v-else-if="x.answer">
+          <p class="answer" :class="{ failed: x.answer.status === 'error' }"><PixelSprite v-if="x.revision" name="check" :size="2" /><PixelSprite v-else-if="x.answer.status === 'error'" name="cross" :size="2" />{{ fromServer(x.answer.text) }}</p>
+          <ul v-if="x.answer.steps.length" class="steps"><li v-for="(s, i) in x.answer.steps" :key="i">{{ fromServer(s) }}</li></ul>
+          <template v-for="(f, i) in x.answer.web" :key="i"><p v-if="f.note" class="caveat">{{ fromServer(f.note) }}</p></template>
+          <div v-if="x.revision" class="result">
+            <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
+            <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>
-          <details v-if="t.answer.script" class="script"><summary>Script</summary><pre tabindex="0">{{ t.answer.script }}</pre></details>
+          <details v-if="x.answer.web" class="script">
+            <summary>{{ t.sources }}</summary>
+            <ul class="sources">
+              <li v-for="(f, i) in x.answer.web" :key="i">
+                {{ f.question }}
+                <ul v-if="f.sources.length" class="steps"><li v-for="s in f.sources" :key="s.url"><a :href="s.url" target="_blank" rel="noopener noreferrer">{{ s.title || s.url }}</a></li></ul>
+              </li>
+            </ul>
+          </details>
+          <details v-if="x.answer.script" class="script"><summary>{{ t.script }}</summary><pre tabindex="0">{{ x.answer.script }}</pre></details>
         </template>
       </section>
       <div v-if="!turns.length" class="examples">
         <PixelSprite name="idle" :size="6" />
-        <p>Tell Claude what this workbook needs. For example:</p>
-        <button v-for="s in examples" :key="s" @click="example(s)">{{ s }}</button>
+        <p>{{ t.examplesIntro }}</p>
+        <button v-for="s in t.examples" :key="s" @click="example(s)">{{ s }}</button>
       </div>
     </div>
     <div class="foot">
       <form class="composer box" @submit.prevent="send">
-        <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="`Selection ${selection} goes with the request. Remove it`" title="Leave the selection out" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
-        <div class="ask"><textarea ref="box" v-model="text" aria-label="Request" placeholder="Ask for a change, or ask about the data" @keydown.enter="enter" /></div>
+        <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="t.selection(selection)" :title="t.selectionHint" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
+        <div class="ask"><textarea ref="box" v-model="text" :aria-label="t.request" :placeholder="t.placeholder" @keydown.enter="enter" /></div>
         <div class="row">
-          <select v-model="model" class="pick" aria-label="Model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
-          <button v-if="state.turn" type="button" class="btn" @click="emit('stop')">Stop</button>
-          <button v-else class="btn primary" :disabled="!text.trim() || pending">Send</button>
+          <select v-model="model" class="pick" :aria-label="t.model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
+          <button type="button" class="btn quiet toggle" :aria-pressed="web" :title="t.webHint" @click="web = !web">{{ t.web }}</button>
+          <button v-if="state.turn" type="button" class="btn" @click="emit('stop')">{{ t.stop }}</button>
+          <button v-else class="btn primary" :disabled="!text.trim() || pending">{{ t.send }}</button>
         </div>
       </form>
     </div>
