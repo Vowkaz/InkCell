@@ -61,7 +61,7 @@ it('round-trips a table with its filters', async () => {
   const f = new ExcelJS.Workbook(); await f.xlsx.load(xlsx as never)
   expect([2, 3, 4, 5, 6].map(r => !!f.worksheets[0].getRow(r).hidden)).toEqual([false, true, false, false, false])
   const back = new Workbook((await importXlsx(xlsx)).snapshot)
-  expect(back.tabInfo()[0].table).toEqual({ r1: 1, c1: 1, r2: 5, c2: 3, filters: { 2: { keep: true, values: ['Recife', '', 'A & <B>'] }, 3: { keep: true, values: ['2026-02-01', '2026-03-01'] } } })
+  expect(back.tabInfo()[0].tables).toEqual([{ r1: 1, c1: 1, r2: 5, c2: 3, filters: { 2: { keep: true, values: ['Recife', '', 'A & <B>'] }, 3: { keep: true, values: ['2026-02-01', '2026-03-01'] } } }])
   expect(back.hiddenRows('Sheet1')).toEqual(w.hiddenRows('Sheet1'))
 })
 
@@ -73,9 +73,23 @@ it('keeps only the filter when the headers cannot be those of an Excel table', a
     const f = new ExcelJS.Workbook(); await f.xlsx.load(xlsx as never)
     expect(f.worksheets[0].getTables()).toHaveLength(0)
     const back = new Workbook((await importXlsx(xlsx)).snapshot)
-    expect(back.tabInfo()[0].table).toEqual(w.tabInfo()[0].table)
+    expect(back.tabInfo()[0].tables).toEqual(w.tabInfo()[0].tables)
     expect(back.view('Sheet1', { r1: 1, r2: 1, c1: 1, c2: 3 })[0].map(c => c.v)).toEqual(heads.map(h => h || null))
   }
+})
+
+it('round-trips several tables of a sheet, with one filter for those that Excel takes no table for', async () => {
+  const w = new Workbook(Workbook.empty())
+  w.setCells('Sheet1', 'A1', LIST); w.setCells('Sheet1', 'E1', [['Kind', 'Value'], ['x', 1], ['y', 2]])
+  w.setCells('Sheet1', 'A8', [['FIRST', null], ['a', 1], ['b', 2]]); w.setCells('Sheet1', 'A12', [['SECOND', null], ['c', 1], ['d', 2], ['e', 3]])
+  for (const x of ['A1:C5', 'E1:F3', 'A8:B10', 'A12:B15']) w.setTable('Sheet1', w.range('Sheet1', x))
+  w.setFilter('Sheet1', 0, { keep: true, values: ['Ana'] }, 0); w.setFilter('Sheet1', 4, { keep: true, values: ['y'] }); w.setFilter('Sheet1', 0, { keep: true, values: ['b'] }, 8)
+  const back = new Workbook((await importXlsx(await exportXlsx(w.snapshot()))).snapshot)
+  expect(back.tabInfo()[0].tables).toEqual(w.tabInfo()[0].tables!.slice(0, 3)); expect(back.hiddenRows('Sheet1')).toEqual([[1, 1], [3, 4], [8, 8]])
+  w.setFilter('Sheet1', 0, { keep: true, values: ['d'] }, 12); w.setFilter('Sheet1', 1, { keep: true, values: ['2'] }, 12)
+  const other = new Workbook((await importXlsx(await exportXlsx(w.snapshot()))).snapshot)
+  // The list left without a filter shows all its rows.
+  expect(other.tabInfo()[0].tables).toHaveLength(3); expect(other.hiddenRows('Sheet1')).toEqual([[1, 1], [3, 4], [12, 12], [14, 14]])
 })
 
 it('opens filters by rules it does not know, from the rows left on screen', async () => {
@@ -89,4 +103,14 @@ it('opens filters by rules it does not know, from the rows left on screen', asyn
     const { snapshot } = await importXlsx(await zip.generateAsync({ type: 'nodebuffer' }))
     expect(new Workbook(snapshot).hiddenRows('Sheet1'), rule).toEqual([[2, 2], [4, 5]])
   }
+})
+
+it('round-trips column widths and row heights, and leaves out heights nobody chose', async () => {
+  const w = new Workbook(Workbook.empty())
+  w.setCells('Sheet1', 'A1', [['a'], ['b']]); w.setWidth('Sheet1', 'A', 200); w.setHeight('Sheet1', '2', 61); w.setHeight('Sheet1', '9', 21)
+  const xlsx = await exportXlsx(w.snapshot())
+  expect((await importXlsx(xlsx)).snapshot.tabs[0]).toMatchObject({ widths: { 0: 200 }, heights: { 1: 61, 8: 21 } })
+  const zip = await JSZip.loadAsync(xlsx), path = 'xl/worksheets/sheet1.xml'
+  zip.file(path, (await zip.file(path)!.async('string')).replaceAll(' customHeight="1"', ''))
+  expect((await importXlsx(await zip.generateAsync({ type: 'nodebuffer' }))).snapshot.tabs[0].heights).toBeUndefined()
 })

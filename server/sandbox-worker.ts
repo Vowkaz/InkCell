@@ -45,15 +45,14 @@ function values(v: unknown): Raw[][] {
   })
 }
 
-function tableOf(name: string) {
-  const { table } = size(name)
-  if (!table) return null
-  const { filters, ...x } = table
-  const hides = (c: number) => {
-    const set = new Set(filters[c].values)
-    return wb.view(name, { r1: x.r1 + 1, r2: x.r2, c1: c, c2: c }).filter(([v]) => set.has(filterKey(v)) !== filters[c].keep).length
-  }
-  return { range: rectName(x), filters: Object.fromEntries(Object.keys(filters).map(c => [colName(Number(c)), hides(Number(c))])) }
+function tablesOf(name: string) {
+  return (size(name).tables ?? []).map(({ filters, ...x }) => {
+    const hides = (c: number) => {
+      const set = new Set(filters[c].values)
+      return wb.view(name, { r1: x.r1 + 1, r2: x.r2, c1: c, c2: c }).filter(([v]) => set.has(filterKey(v)) !== filters[c].keep).length
+    }
+    return { range: rectName(x), filters: Object.fromEntries(Object.keys(filters).map(c => [colName(Number(c)), hides(Number(c))])) }
+  })
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -68,31 +67,29 @@ const host: Record<string, (...a: any[]) => unknown> = {
   fill: (t, a, b, valuesOnly, to) => { wb.fill(t, text(a, 'The source'), text(b, 'The target'), valuesOnly, to); edits++ },
   clear: (t, r, formats) => { wb.clear(t, text(r, 'The range'), formats); edits++ },
   sort: (t, r, by) => { wb.sort(t, text(r, 'The range'), by); did(`Sorted ${r} in ${t}`) },
-  table: (t, ...r) => {
-    if (!r.length) return tableOf(t)
-    const x = r[0] === null ? null : wb.range(t, text(r[0], 'The range'))
-    wb.setTable(t, x)
-    did(x ? `Made ${rectName(size(t).table!)} a table in ${t}` : `Turned the table back into plain cells in ${t}`)
-  },
-  filter: (t, column, wanted) => {
+  tables: t => tablesOf(t),
+  table: (t, r) => { did(`Made ${rectName(wb.setTable(t, wb.range(t, text(r, 'The range'))))} a table in ${t}`) },
+  untable: (t, r) => { wb.removeTable(t, r === null ? null : wb.range(t, text(r, 'The range'))); did(`Turned the table back into plain cells in ${t}`) },
+  filter: (t, column, wanted, cell) => {
     if (!/^[A-Za-z]{1,3}$/.test(String(column))) throw new Error('The column must be letters, such as "B".')
     const c = colIndex(column)
+    const at = cell === null ? undefined : wb.range(t, text(cell, 'The cell')).r1
     if (wanted !== null) {
       if (!Array.isArray(wanted) || !wanted.length || wanted.some(v => v !== null && typeof v === 'object')) throw new Error('filter needs an array with at least one value.')
-      const { table } = size(t)
-      if (!table) throw new Error(`There is no table in ${t}.`)
+      const { table } = wb.tableAt(t, c, at)
       const cells = wb.view(t, { r1: table.r1 + 1, r2: table.r2, c1: c, c2: c }).map(row => row[0])
       const keys = wanted.map(v => {
         const found = cells.filter(x => (asData(x) ?? '') === (v ?? '') || filterKey(x) === String(v ?? '')).map(filterKey)
         if (!found.length) throw new Error(`Column ${column} of the table has no ${JSON.stringify(v)}.`)
         return found
       })
-      wb.setFilter(t, c, { keep: true, values: keys.flat() })
-    } else wb.setFilter(t, c, null)
+      wb.setFilter(t, c, { keep: true, values: keys.flat() }, at)
+    } else wb.setFilter(t, c, null, at)
     did(`${wanted ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${t}`)
   },
   format: (t, r, s) => { wb.format(t, text(r, 'The range'), style(s) as never); edits++ },
   width: (t, c, px) => { if (typeof px !== 'number') throw new Error('The width must be a number.'); wb.setWidth(t, text(c, 'The columns'), px); did(`Resized columns in ${t}`) },
+  height: (t, r, px) => { if (typeof px !== 'number') throw new Error('The height must be a number.'); wb.setHeight(t, text(r, 'The rows'), px); did(`Resized rows in ${t}`) },
   insert: (t, axis, at, n) => { wb.insert(t, axis, place(axis, at), whole(n, 'The count')); did(`Inserted ${axis} in ${t}`, n) },
   remove: (t, axis, at, n) => { wb.remove(t, axis, place(axis, at), whole(n, 'The count')); did(`Deleted ${axis} in ${t}`, n) },
   addTab: name => { wb.addTab(text(name, 'The tab name')); did(`Added tab ${name}`) },

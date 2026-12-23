@@ -12,7 +12,7 @@ it('covers the whole script API', async () => {
   const out = await run(DATA, `
     const s = sheet('sheet1')
     log(s.name, s.rows, s.cols, s.get('A2:C2'), tabs(), find('b'), calc('=SUM(B:B)', 'Sheet1'))
-    s.set('D1', 'Double'); s.set('D2', '=B2*2'); s.fill('D2', 'D2:D' + s.rows); s.format('D1', { bold: true }); s.width('D', 90)
+    s.set('D1', 'Double'); s.set('D2', '=B2*2'); s.fill('D2', 'D2:D' + s.rows); s.format('D1', { bold: true }); s.width('D', 90); s.height(1, 60); s.height('2:3', 40)
     log(s.formulas('D3'), s.get('D3'))
     s.sort('A2:D3', { column: 'B', descending: true }); s.insertRows(1, 2); s.deleteRows(1); s.insertColumns('A'); s.deleteColumns('A')
     const t = addTab('New'); t.set('A1', [1, 2]); t.rename('Other'); t.set('A2', 3); t.clear('B1'); s.fill('A2:A3', 'C1', { sheet: 'Other', valuesOnly: true })
@@ -22,8 +22,9 @@ it('covers the whole script API', async () => {
   expect(out.report).toContain('[["=B3*2"]] [[8]]')
   const w = new Workbook(out.snapshot)
   expect(w.tabInfo().map(t => t.name)).toEqual(['Sheet1', 'Other'])
+  expect(w.tabInfo()[0].heights).toEqual({ 1: 60, 2: 40, 3: 40 })
   expect(w.view('Sheet1', w.range('Sheet1', 'A3:D3'))[0].map(c => c.v)).toEqual(['b', 4, 46054, 8])
-  expect(out.summary).toEqual(expect.arrayContaining(['Sorted A2:D3 in Sheet1', 'Inserted 2 rows in Sheet1', 'Deleted 1 row in Sheet1', 'Added tab New']))
+  expect(out.summary).toEqual(expect.arrayContaining(['Resized rows in Sheet1', 'Sorted A2:D3 in Sheet1', 'Inserted 2 rows in Sheet1', 'Deleted 1 row in Sheet1', 'Added tab New']))
 })
 
 it('gives scripts no way out', async () => {
@@ -80,15 +81,15 @@ it('describes small tabs whole and large ones as a sample with a profile', () =>
 it('makes, filters and removes tables', async () => {
   const out = await run(DATA, `
     const s = sheet('Sheet1')
-    log(s.table()); s.table('A1:C3'); s.filter('B', [4]); s.filter('C', ['2026-02-01']); log(s.table()); s.filter('C', null)`)
+    log(s.tables()); s.table('A1:C3'); s.filter('B', [4]); s.filter('C', ['2026-02-01'], 'C2'); log(s.tables()); s.filter('C', null)`)
   expect(out.error).toBeNull(); expect(out.changed).toBe(true); expect(out.changes).toEqual([])
-  expect(out.report).toContain('null\n{"range":"A1:C3","filters":{"B":1,"C":1}}')
+  expect(out.report).toContain('[]\n[{"range":"A1:C3","filters":{"B":1,"C":1}}]')
   expect(out.summary).toEqual(['Made A1:C3 a table in Sheet1', 'Filtered column B in Sheet1', 'Filtered column C in Sheet1', 'Removed the filter from column C in Sheet1'])
   const w = new Workbook(out.snapshot)
   expect(w.hiddenRows('Sheet1')).toEqual([[1, 1]])
-  expect(describeBook(w)).toContain('table="A1:C3" filtered_by="B"')
-  const gone = await runScript({ snapshot: out.snapshot, script: 'sheet("Sheet1").table(null)' }, new AbortController().signal)
-  expect(new Workbook(gone.snapshot).tabInfo()[0].table).toBeUndefined()
+  expect(describeBook(w)).toContain('tables="A1:C3 filtered by B"')
+  const gone = await runScript({ snapshot: out.snapshot, script: 'sheet("Sheet1").removeTable()' }, new AbortController().signal)
+  expect(new Workbook(gone.snapshot).tabInfo()[0].tables).toBeUndefined()
   for (const [code, message] of [["s.table('A1')", /No list/], ["s.filter('B', [4])", /no table/], ["s.table('A1:C3'); s.filter('B', [9])", /has no 9/], ["s.table('A1:C3'); s.filter('B', [])", /at least one/], ["s.table('A1:B3'); s.filter('C', ['x'])", /outside|has no/]] as const) {
     expect((await run(DATA, `const s = sheet('Sheet1'); ${code}`)).error).toMatch(message)
   }

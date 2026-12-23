@@ -5,7 +5,7 @@ import type { ColumnValue, Filter } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { t } from './lang.ts'
 
-const props = defineProps<{ book: number; tab: string; column: number; title: string; filter?: Filter; at: { right: number; bottom: number } }>()
+const props = defineProps<{ book: number; tab: string; row: number; column: number; title: string; filter?: Filter; at: { right: number; bottom: number } }>()
 const emit = defineEmits<{ close: []; error: [string] }>()
 
 const box = useTemplateRef('box')
@@ -28,7 +28,7 @@ let latest = 0, timer: ReturnType<typeof setTimeout>
 async function load() {
   const turn = ++latest
   try {
-    const got = await api<{ total: number; values: ColumnValue[] }>('GET', `/books/${props.book}/values?${new URLSearchParams({ tab: props.tab, c: `${props.column}`, q: query.value })}`)
+    const got = await api<{ total: number; values: ColumnValue[] }>('GET', `/books/${props.book}/values?${new URLSearchParams({ tab: props.tab, r: `${props.row}`, c: `${props.column}`, q: query.value })}`)
     if (turn === latest) found.value = got
   } catch (e) { if (turn === latest) { emit('error', (e as Error).message); box.value?.close() } }
 }
@@ -36,7 +36,7 @@ watch(query, () => { clearTimeout(timer); timer = setTimeout(load, 150) })
 
 async function send(path: string, body: object) {
   box.value?.close()
-  try { await api('POST', `/books/${props.book}/${path}`, { tab: props.tab, c: props.column, ...body }) } catch (e) { emit('error', (e as Error).message) }
+  try { await api('POST', `/books/${props.book}/${path}`, { tab: props.tab, r: props.row, c: props.column, ...body }) } catch (e) { emit('error', (e as Error).message) }
 }
 const sort = (descending: boolean) => send('sort', { descending })
 const apply = () => { if (!nothing.value) void send('filter', { filter: keep.value || chosen.size ? { keep: keep.value, values: [...chosen] } : null }) }

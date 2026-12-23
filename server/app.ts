@@ -154,16 +154,22 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
     try { run(id, req.body) } catch (e) { throw e instanceof UserError || e instanceof z.ZodError ? e : new UserError((e as Error).message) }
     return reply.code(204).send()
   })
-  const Column = z.object({ tab: z.string(), c: n.max(MAX_COLS - 1) })
-  change('table', (id, body) => { const b = z.object({ tab: z.string(), range: RectShape.nullable() }).parse(body); books.table(id, b.tab, b.range) })
-  change('sort', (id, body) => { const b = Column.extend({ descending: z.boolean() }).parse(body); books.sort(id, b.tab, b.c, b.descending) })
+  /** Any row of the table tells it from others in the tab. */
+  const Column = z.object({ tab: z.string(), r: n, c: n.max(MAX_COLS - 1) })
+  change('table', (id, body) => { const b = z.object({ tab: z.string(), range: RectShape }).parse(body); books.table(id, b.tab, b.range) })
+  change('untable', (id, body) => { const b = z.object({ tab: z.string(), range: RectShape }).parse(body); books.untable(id, b.tab, b.range) })
+  change('sort', (id, body) => { const b = Column.extend({ descending: z.boolean() }).parse(body); books.sort(id, b.tab, b.r, b.c, b.descending) })
   change('filter', (id, body) => {
     const b = Column.extend({ filter: z.object({ keep: z.boolean(), values: z.array(z.string().max(32_767)).max(MAX_ROWS) }).nullable() }).parse(body)
-    books.filter(id, b.tab, b.c, b.filter)
+    books.filter(id, b.tab, b.r, b.c, b.filter)
+  })
+  change('resize', (id, body) => {
+    const b = z.object({ tab: z.string(), axis: z.enum(['rows', 'columns']), from: n, to: n, px: z.number().positive() }).refine(x => x.to >= x.from).parse(body)
+    books.resize(id, b.tab, b.axis, b.from, b.to, b.px)
   })
   app.get('/api/books/:id/values', async req => {
     const q = Column.extend({ q: z.string().max(200).default('') }).parse(req.query)
-    try { return books.values(Id.parse(req.params).id, q.tab, q.c, q.q) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
+    try { return books.values(Id.parse(req.params).id, q.tab, q.r, q.c, q.q) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
   })
   app.get('/api/books/:id/stats', async req => {
     const { tab, ...x } = RectShape.extend({ tab: z.string() }).parse(req.query)

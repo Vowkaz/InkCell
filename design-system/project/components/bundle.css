@@ -30,8 +30,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .colhead, .rowhead, .corner { flex: none; height: 28px; padding: 5px var(--space-2); background: var(--frame); color: var(--ink-soft); font: 550 13px/18px var(--font-mono); text-align: center;
   border: solid var(--rule); border-width: 0 1px 1px 0; user-select: none; }
 .rowhead, .corner { width: var(--head, 56px); }
+.rowhead { height: var(--row, 28px); padding-block: clamp(0px, var(--row, 28px) - 23px, 5px); }
+/* The border of a column letter or row number, which can be dragged. */
+.sizer { position: absolute; right: 0; bottom: 0; touch-action: none; }
+.colhead .sizer { top: 0; width: 7px; cursor: col-resize; }
+.rowhead .sizer { left: 0; height: 7px; cursor: row-resize; }
+.sizer:hover, .sizer.on { background: var(--carbon); }
 .colhead.on, .rowhead.on { background: var(--carbon-wash); color: var(--ink); }
-.cell { flex: none; height: 28px; padding: 4px var(--space-2); border: solid var(--rule); border-width: 0 1px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: cell; }
+.cell { flex: none; height: var(--row, 28px); padding: clamp(0px, var(--row, 28px) - 24px, 4px) var(--space-2); border: solid var(--rule); border-width: 0 1px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: cell; }
 .cell.num { text-align: right; }
 /* A table: its header, and every other row. A colour of the cell itself wins. */
 .cell.th { padding-right: 32px; background-color: var(--frame); font-weight: 650; box-shadow: inset 0 -2px 0 var(--edge); }
@@ -45,7 +51,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .cell.in { background-color: var(--carbon-wash); color: var(--ink); }
 .cell.changed { background-color: var(--canary); color: var(--ink); }
 .cell.active { box-shadow: inset 0 0 0 2px var(--carbon); }
-.celledit { flex: none; height: 28px; padding: 3px 6px; border: 2px solid var(--carbon); border-radius: 0; background: var(--sheet); outline: none; }
+.celledit { flex: none; height: max(28px, var(--row, 28px)); padding: 3px 6px; border: 2px solid var(--carbon); border-radius: 0; background: var(--sheet); outline: none; }
 
 /* A title followed by dashes up to the edge */
 .rule { display: flex; gap: 1ch; margin: 0; overflow: hidden; color: var(--ink-soft); font: 600 14px/20px var(--font-mono); white-space: nowrap; }

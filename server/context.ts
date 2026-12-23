@@ -50,11 +50,11 @@ function profile(wb: Workbook, tab: string, rows: number, c: number): string {
   return `${colName(c)}: ${parts.join('; ')}`
 }
 
-/** Where the table of a tab is, and which columns hide rows from the person now. */
-function about({ table }: TabInfo): string {
-  if (!table) return ''
-  const by = Object.keys(table.filters).map(c => colName(Number(c)))
-  return ` table="${rectName(table)}"${by.length ? ` filtered_by="${by.join(' ')}"` : ''}`
+/** Where the tables of a tab are, and which columns hide rows from the person now. */
+function about({ tables }: TabInfo): string {
+  if (!tables) return ''
+  const each = tables.map(x => { const by = Object.keys(x.filters).map(c => colName(Number(c))); return `${rectName(x)}${by.length ? ` filtered by ${by.join(' ')}` : ''}` })
+  return ` tables="${each.join('; ')}"`
 }
 
 /** What Claude is told about the workbook before it writes a script. */

@@ -41,10 +41,13 @@ const list = computed(() => {
   ]
 })
 const rows = computed(() => {
-  const { table, hidden } = props.tab
-  if (!table || !Object.keys(table.filters).length) return ''
+  const { tables = [], hidden = [] } = props.tab, at = props.selection
+  const filtered = tables.filter(x => Object.keys(x.filters).length)
+  // The table of the selection, or the only one with a filter.
+  const table = filtered.find(x => at.r1 >= x.r1 && at.r1 <= x.r2 && at.c1 >= x.c1 && at.c1 <= x.c2) ?? (filtered.length === 1 ? filtered[0] : undefined)
+  if (!table) return ''
   const all = table.r2 - table.r1
-  return t.value.rowsShown((all - (hidden ?? []).reduce((n, [a, b]) => n + b - a + 1, 0)).toLocaleString(lang), all.toLocaleString(lang))
+  return t.value.rowsShown((all - hidden.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, table.r2) - Math.max(a, table.r1 + 1) + 1), 0)).toLocaleString(lang), all.toLocaleString(lang))
 })
 async function copy(name: string, value: string) {
   try {

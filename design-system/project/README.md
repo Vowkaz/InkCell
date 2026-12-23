@@ -31,7 +31,7 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o conteúdo das célu
 - Tudo tem canto reto. O que flutua tem borda `ink` e a sombra dura `shadow-float`. Nada mais tem sombra.
 - Uma coluna cresce para mostrar o número inteiro, porque um número cortado parece outro. Isso é só na tela: a largura salva não muda.
 - Até 860px, aparece a planilha ou a conversa, uma por vez, e a coluna A fica fixa. Botões têm 32px de altura e campos, 16px de letra, porque o celular dá zoom em campos menores.
-- A planilha é densa (linhas de 28px). A conversa é folgada (`space-6` entre pedidos).
+- A planilha é densa (linhas de 28px, até a pessoa arrastar a borda; a borda fica `carbon` sob o mouse). A conversa é folgada (`space-6` entre pedidos).
 
 ## Arte em pixels
 

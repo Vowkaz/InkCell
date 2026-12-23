@@ -89,6 +89,13 @@ describe('structure', () => {
     w.insert(T, 'columns', 0, 1)
     expect(w.tabInfo()[0].widths).toEqual({ 2: 200 })
   })
+  it('moves row heights with their rows, within limits', () => {
+    const w = make([[1], [2], [3], [4]])
+    w.setHeight(T, '2:3', 60); w.setHeight(T, '4', 5); w.setHeight(T, '1', 9999)
+    expect(w.tabInfo()[0].heights).toEqual({ 0: 545, 1: 60, 2: 60, 3: 21 })
+    w.insert(T, 'rows', 2, 2); expect(w.tabInfo()[0].heights).toEqual({ 0: 545, 1: 60, 4: 60, 5: 21 })
+    w.remove(T, 'rows', 0, 2); expect(w.tabInfo()[0].heights).toEqual({ 2: 60, 3: 21 })
+  })
   it('removes rows and columns and clips recorded changes', () => {
     const w = make([[1], [2], [3], [4], ['=SUM(A1:A4)']])
     w.format(T, 'A2:A4', { italic: true })
@@ -131,7 +138,7 @@ describe('recalculated cells', () => {
 
 it('round-trips through a snapshot', () => {
   const w = make([['x', '00123', '=1+1', true]])
-  w.format(T, 'D9', { bg: '#ff0000' }); w.setWidth(T, 'A', 90); w.addTab('Vazia')
+  w.format(T, 'D9', { bg: '#ff0000' }); w.setWidth(T, 'A', 90); w.setHeight(T, '3', 60); w.addTab('Vazia')
   const snap = JSON.parse(JSON.stringify(w.snapshot()))
   const again = new Workbook(snap)
   expect(again.snapshot()).toEqual(snap)
@@ -149,7 +156,7 @@ it('handles 10,000 rows', () => {
 describe('tables', () => {
   const LIST = [['Name', 'City', 'Value'], ['Bia', 'Natal', 800], ['Ana', 'Recife', 1200], ['Caio', 'Natal', null], ['Davi', 'recife', 50]]
   const list = () => { const w = make(LIST); w.setTable(T, w.range(T, 'A1:C5')); return w }
-  const table = (w: Workbook) => w.tabInfo()[0].table
+  const table = (w: Workbook) => w.tabInfo()[0].tables?.[0]
   const only = (...values: string[]) => ({ keep: true, values })
 
   it('finds the list around a cell, without its title and total', () => {
@@ -216,6 +223,71 @@ describe('tables', () => {
     type('A6', 'Eva'); type('B7', 'Lima'); expect(table(w)?.r2).toBe(6)
     type('A8', 'Total'); type('C8', 10); type('A10', 'Far'); type('F8', 'Beside')
     expect(table(w)?.r2).toBe(6)
+  })
+  /** Sections with no headers of their own, totals, and a row worked out from the others. */
+  const sections = () => {
+    const w = make([
+      ['Summary'], [], ['Item', '2027-01-01', '2027-02-01'],
+      ['INCOME'], ['Salary', 500, 50], ['Extra', 100, 10], ['Other', '=1000-B5-B6', '=100-C5-C6'], ['Total income', '=SUM(B5:B7)', '=SUM(C5:C7)'], [],
+      ['BANKS'], ['Zeta', 30, 1], ['Alfa', 10, 2], ['Beta', 20, 3], ['Others', '=70-SUM(B11:B13)', '=9-SUM(C11:C13)'], ['Total banks', '=SUM(B11:B14)', '=SUM(C11:C14)']])
+    for (const r of ['A4:C4', 'A8:C8', 'A10:C10', 'A15:C15']) w.format(T, r, { bold: true })
+    return w
+  }
+  it('takes the title of a section as its header when the records come right below', () => {
+    const w = sections()
+    for (const at of ['A10', 'A12', 'C14', 'B15', 'B10']) expect(w.detectTable(T, w.range(T, at)), at).toEqual({ r1: 9, c1: 0, r2: 13, c2: 2 })
+    expect(w.detectTable(T, w.range(T, 'A5'))).toEqual({ r1: 2, c1: 0, r2: 6, c2: 2 })
+    // Only the records selected, or whole columns with blank rows at the end.
+    expect(w.detectTable(T, w.range(T, 'A11:C14'))).toEqual({ r1: 9, c1: 0, r2: 13, c2: 2 })
+    expect(w.detectTable(T, { r1: 9, c1: 0, r2: 90, c2: 9 })).toEqual({ r1: 9, c1: 0, r2: 14, c2: 2 })
+  })
+  it('does not join two lists from the blank row or column between them', () => {
+    const w = sections()
+    expect(w.detectTable(T, w.range(T, 'B9'))).toEqual({ r1: 2, c1: 0, r2: 6, c2: 2 })
+    const side = make([['A', 'B', null, 'C', 'D'], ['x', 1, null, 'y', 2]])
+    expect(side.detectTable(T, side.range(T, 'C1'))).toEqual({ r1: 0, c1: 0, r2: 1, c2: 1 })
+    expect(() => w.detectTable(T, w.range(T, 'A30'))).toThrow(/No list/)
+    const bare = make([[1, 2], [3, 4]]); expect(() => bare.detectTable(T, bare.range(T, 'A1'))).toThrow(/No list/)
+  })
+  it('sorts only the records, between titles and totals', () => {
+    const w = sections()
+    w.setTable(T, w.range(T, 'A3:C15')); w.sortTable(T, 1, false)
+    expect(vals(w, 'A3:B15')).toEqual([['Item', 46388], ['INCOME', null], ['Extra', 100], ['Salary', 500], ['Other', 400], ['Total income', 1000], [null, null], ['BANKS', null], ['Alfa', 10], ['Beta', 20], ['Zeta', 30], ['Others', 10], ['Total banks', 70]])
+    expect(forms(w, 'B7:B8')).toEqual([['=1000-B5-B6'], ['=SUM(B5:B7)']])
+    expect(w.view(T, w.range(T, 'A10'))[0][0].s).toEqual({ bold: true })
+  })
+  it('sorts formulas that the whole column repeats, and records with only a name', () => {
+    const w = make([['Name', 'Value', 'Share', 'Sum'], ['c', 3, '=B2/SUM(B$2:B$5)', '=SUM(B$2:B2)'], ['Total Energies'], ['a', 1, '=B4/SUM(B$2:B$5)', '=SUM(B$2:B4)'], ['b', 4, '=B5/SUM(B$2:B$5)', '=SUM(B$2:B5)']])
+    w.setTable(T, w.range(T, 'A1:D5')); w.sortTable(T, 0, false)
+    expect(vals(w, 'A2:C5')).toEqual([['a', 1, .125], ['b', 4, .5], ['c', 3, .375], ['Total Energies', null, null]])
+  })
+  it('holds several tables, each with its own filters and order', () => {
+    const w = make([['A', 'B', null, 'C'], ['x', 1, null, 3], ['y', 2, null, 1], [], ['D', 'E'], ['p', 2], ['q', 1]])
+    for (const x of ['A5:B7', 'A1:B3', 'D1:D3']) w.setTable(T, w.range(T, x))
+    const at = () => w.tabInfo()[0].tables?.map(x => [x.r1, x.c1, x.r2, x.c2])
+    expect(at()).toEqual([[0, 0, 2, 1], [0, 3, 2, 3], [4, 0, 6, 1]])
+    expect(() => w.sortTable(T, 1, false)).toThrow(/more than one table/); expect(() => w.sortTable(T, 1, false, 3)).toThrow(/outside/)
+    w.sortTable(T, 1, false, 5); expect(vals(w, 'A1:B7')).toEqual([['A', 'B'], ['x', 1], ['y', 2], [null, null], ['D', 'E'], ['q', 1], ['p', 2]])
+    w.setFilter(T, 0, only('x'), 0); w.setFilter(T, 0, only('p'), 4); w.setFilter(T, 3, only('1'))
+    expect(w.hiddenRows(T)).toEqual([[1, 2], [5, 5]])
+    w.setTable(T, w.range(T, 'A1:B2')); expect(at()).toEqual([[0, 0, 1, 1], [0, 3, 2, 3], [4, 0, 6, 1]]); expect(table(w)?.filters).toEqual({ 0: only('x') })
+    w.insert(T, 'rows', 3, 1); expect(at()?.[2]).toEqual([5, 0, 7, 1])
+    w.removeTable(T, w.range(T, 'A6')); expect(at()).toHaveLength(2); expect(() => w.removeTable(T, w.range(T, 'A6'))).toThrow(/no table/)
+    w.removeTable(T, null); expect(at()).toBeUndefined()
+  })
+  it('takes in a column typed right beside it, and more rows and columns pasted, but not another table', () => {
+    const w = list()
+    const put = (start: string, rows: Raw[][]) => { w.setCells(T, start, rows); const { r1, c1 } = w.range(T, start); w.growTable(T, { r1, c1, r2: r1 + rows.length - 1, c2: c1 + rows[0].length - 1 }) }
+    put('D1', [['Age']]); expect(table(w)).toMatchObject({ r2: 4, c2: 3 })
+    put('A6', [['Eva', 'Natal', 5, 30, 'new'], ['Leo', 'Natal', 6, 31, 'new']]); expect(table(w)).toMatchObject({ r2: 6, c2: 3 })
+    put('E1', [['Note']]); expect(table(w)?.c2).toBe(3)
+    put('A8', [['Lia', '=UPPER(B7)', '=C7*2', 1]]); expect(table(w)?.r2).toBe(7)
+    put('C9', [['=SUM(C2:C8)']]); expect(table(w)?.r2).toBe(7)
+    w.setCells(T, 'G1', [['X'], ['z']]); w.setTable(T, w.range(T, 'G1:G2')); w.growTable(T, w.range(T, 'F1:G1')); expect(w.tabInfo()[0].tables).toHaveLength(2)
+  })
+  it('opens workbooks saved with one table per tab', () => {
+    const { tabs: [{ tables, ...tab }], styles } = list().snapshot()
+    expect(new Workbook({ styles, tabs: [{ ...tab, table: tables![0] }] }).tabInfo()[0].tables).toEqual(tables)
   })
   it('survives a snapshot, and old snapshots have none', () => {
     const w = list()

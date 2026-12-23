@@ -1,6 +1,6 @@
 # Sheets
 
-Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco, limpar a seleção e transformar em tabela, que se ordena e filtra pelo cabeçalho.
+Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco, limpar a seleção, arrastar a borda de colunas e linhas e transformar em tabela, que se ordena e filtra pelo cabeçalho.
 
 ## Os dois passos de um pedido
 
@@ -47,7 +47,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 
 ## Onde fica cada coisa
 
-- `server/workbook.ts`: a planilha em memória. O HyperFormula guarda o conteúdo; estilos e larguras ficam ao lado.
+- `server/workbook.ts`: a planilha em memória. O HyperFormula guarda o conteúdo; estilos, larguras e alturas ficam ao lado.
 - `server/agent.ts`: os dois passos e as instruções que o Claude recebe
 - `server/context.ts`: como a planilha é descrita para ele
 - `server/script-api.ts`: a API dos scripts e a documentação dela, que vai no prompt
@@ -56,7 +56,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/documents.ts`: leitura dos PDFs, uma chamada separada para cada um. Servem para criar uma planilha (`/api/pdfs`) ou preencher uma existente (`/api/books/:id/pdfs`)
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
-- `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro
+- `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
 - `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat`); `rows.ts` converte linha em posição na tela quando há filtro
@@ -73,7 +73,8 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
 - **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`. `SHEETS_HOST` abre para a rede por escolha de quem instala, que cuida do bloqueio, porque não há login. A checagem de `Host` (`SHEETS_ALLOWED_HOSTS`) e de `Origin` vale sempre: ela barra outros sites abertos no navegador, o que o firewall não faz.
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
-- **Filtro só esconde:** as linhas continuam no arquivo e nas fórmulas. Colar, limpar, copiar e os totais da seleção pulam as escondidas. Uma tabela por aba, guardada no snapshot.
+- **Filtro só esconde:** as linhas continuam no arquivo e nas fórmulas. Colar, limpar, copiar e os totais da seleção pulam as escondidas. Uma aba pode ter várias tabelas, que nunca se sobrepõem; ficam no snapshot (`tables`; os antigos têm `table`).
+- **Ordenar só mexe nos registros:** títulos de seção e totais dentro da tabela ficam no lugar, e cada trecho entre eles é ordenado sozinho (`records` em `server/workbook.ts`).
 - Um pedido por planilha de cada vez.
 
 ## Interface

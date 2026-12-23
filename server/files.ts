@@ -2,8 +2,8 @@ import ExcelJS from 'exceljs'
 import { splitDelimited } from '../shared/delimited.ts'
 import { colName, parseRange, rectName } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { Raw, Rect, Snapshot, Style } from '../shared/types.ts'
-import { filterKey, MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
+import type { Raw, Rect, Snapshot, Style, Table } from '../shared/types.ts'
+import { clampHeight, filterKey, MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
 import './xlsx-filters.ts'
 import type { AutoFilter, FilterColumn } from './xlsx-filters.ts'
 
@@ -26,6 +26,8 @@ export async function importXlsx(data: Buffer): Promise<Imported> {
     const tab: Snapshot['tabs'][number] = { name: ws.name, cells: [], styles: [], widths: {} }
     if (ws.rowCount > MAX_ROWS || ws.columnCount > MAX_COLS) throw new Error(`"${ws.name}" is too large. The limit is ${MAX_ROWS} rows and ${MAX_COLS} columns.`)
     ws.columns?.forEach((col, i) => { if (col.width) tab.widths[i] = Math.round(Math.min(800, Math.max(30, col.width * 7 + 5))) })
+    // Excel measures rows in points. The usual height of the file is left to the app, whose rows are taller.
+    ws.eachRow({ includeEmpty: true }, (row, rn) => { if (row.height && row.height !== ws.properties.defaultRowHeight) (tab.heights ??= {})[rn - 1] = clampHeight(row.height / .75) })
     if (ws.getImages().length) warnings.add('Images were left out.')
     ws.eachRow((row, rn) => row.eachCell({ includeEmpty: true }, (cell, cn) => {
       const [r, c] = [rn - 1, cn - 1]
@@ -68,15 +70,15 @@ export async function importXlsx(data: Buffer): Promise<Imported> {
   if (!snapshot.tabs.length) throw new Error('This file has no sheets.')
 
   const wb = new Workbook(snapshot)
-  file.worksheets.forEach((ws, i) => { snapshot.tabs[i].table = readTable(ws, wb) })
+  file.worksheets.forEach((ws, i) => { const tables = readTables(ws, wb); if (tables.length) snapshot.tabs[i].tables = tables })
   const broken = goodFormulas.filter(({ tab, r, c }) => wb.view(tab, { r1: r, r2: r, c1: c, c2: c })[0][0].e).length
   wb.destroy()
   if (broken) warnings.add(`${broken} formula${broken === 1 ? '' : 's'} could not be calculated here and show${broken === 1 ? 's' : ''} an error. Ask Claude to rewrite ${broken === 1 ? 'it' : 'them'}.`)
   return { snapshot, warnings: [...warnings] }
 }
 
-/** The largest table of a sheet, or its filter, which is what Google Sheets writes. A tab here has one. */
-function readTable(ws: ExcelJS.Worksheet, wb: Workbook): Snapshot['tabs'][number]['table'] {
+/** The tables of a sheet and its own filter, which is what Google Sheets writes. */
+function readTables(ws: ExcelJS.Worksheet, wb: Workbook): Table[] {
   const used = wb.tabInfo().find(t => t.name === ws.name)!
   const models = Object.values((ws as unknown as { tables: Record<string, { model: { autoFilterRef?: string; filterColumns?: FilterColumn[] } }> }).tables ?? {}).map(t => t.model)
   const found: { x: Rect; columns: FilterColumn[] }[] = []
@@ -89,11 +91,13 @@ function readTable(ws: ExcelJS.Worksheet, wb: Workbook): Snapshot['tabs'][number
   for (const m of models) add(m.autoFilterRef, m.filterColumns)
   const own = ws.autoFilter as unknown as AutoFilter | undefined
   add(own?.ref, own?.columns)
-  const size = ({ x }: { x: Rect }) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
-  const best = found.sort((a, b) => size(b) - size(a))[0]
-  if (!best) return undefined
-  const { x, columns } = best
-  const filters: Record<number, { keep: boolean; values: string[] }> = {}
+  // A broken file could have tables on top of each other. The first one stays.
+  const apart = found.filter(({ x }, i) => !found.slice(0, i).some(({ x: o }) => o.r1 <= x.r2 && x.r1 <= o.r2 && o.c1 <= x.c2 && x.c1 <= o.c2))
+  return apart.map(({ x, columns }) => ({ ...x, filters: readFilters(ws, wb, x, columns) })).sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1)
+}
+
+function readFilters(ws: ExcelJS.Worksheet, wb: Workbook, x: Rect, columns: FilterColumn[]): Table['filters'] {
+  const filters: Table['filters'] = {}
   for (const { colId, filters: listed, blank, rule } of columns) {
     const c = x.c1 + Number(colId)
     if (!rule || !(c <= x.c2)) continue
@@ -103,7 +107,7 @@ function readTable(ws: ExcelJS.Worksheet, wb: Workbook): Snapshot['tabs'][number
     const values = new Set(cells.filter(v => !v.hidden || (v.key ? names.has(v.key) : blank)).map(v => v.key))
     if (cells.some(v => !values.has(v.key))) filters[c] = { keep: true, values: [...values] }
   }
-  return { ...x, filters }
+  return filters
 }
 
 /** Sparse arrays become plain ones, so a stored snapshot equals a live one. */
@@ -115,8 +119,25 @@ function dense(tab: Snapshot['tabs'][number]) {
 
 const hex = (argb?: string) => (argb && /^[0-9a-f]{8}$/i.test(argb) ? `#${argb.slice(2).toLowerCase()}` : undefined)
 
-/** Excel repairs a file whose table has headers that are empty, repeated, or not plain text. Those lists get only the filter. */
-function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters, ...x }: NonNullable<Snapshot['tabs'][number]['table']>, name: string) {
+/** Excel repairs a file whose table has headers that are empty, repeated, or not plain text. Those lists can only have the filter of the sheet. */
+function headersOf(wb: Workbook, tab: string, x: Rect): string[] | null {
+  const heads = wb.view(tab, { ...x, r2: x.r1 })[0]
+  const names = heads.map(h => String(h.v ?? ''))
+  const good = heads.every((h, i) => typeof h.v === 'string' && !h.f && h.v.trim() && h.v.length <= 255 && !/[\r\n\t]/.test(h.v) && names.findIndex(n => n.toLowerCase() === names[i].toLowerCase()) === i)
+  return good ? names : null
+}
+
+function writeTables(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, tables: Table[], name: () => string) {
+  const plain = tables.filter(x => !headersOf(wb, tab, x))
+  const size = (x: Rect) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
+  const filtered = (x: Table) => (Object.keys(x.filters).length ? 1 : 0)
+  // A sheet has one filter of its own. The other lists go as cells, with all their rows on screen, as nothing there would bring them back.
+  const [own, ...rest] = plain.sort((a, b) => filtered(b) - filtered(a) || size(b) - size(a))
+  for (const x of rest) wb.removeTable(tab, x)
+  for (const x of tables) if (!rest.includes(x)) writeTable(ws, wb, tab, x, x === own ? null : name())
+}
+
+function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters, ...x }: Table, name: string | null) {
   const columns = Array.from({ length: x.c2 - x.c1 + 1 }, (_, i): FilterColumn => {
     const filter = filters[x.c1 + i]
     if (!filter) return { colId: `${i}`, filterButton: true }
@@ -125,10 +146,8 @@ function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters,
     const shown = all.filter(v => listed.has(v) === filter.keep)
     return { colId: `${i}`, filterButton: true, filters: shown.filter(v => v).map(val => ({ val })), blank: shown.includes('') }
   })
-  const heads = wb.view(tab, { ...x, r2: x.r1 })[0]
-  const names = heads.map(h => String(h.v ?? ''))
-  const good = heads.every((h, i) => typeof h.v === 'string' && !h.f && h.v.trim() && h.v.length <= 255 && !/[\r\n\t]/.test(h.v) && names.findIndex(n => n.toLowerCase() === names[i].toLowerCase()) === i)
-  if (!good) {
+  const names = headersOf(wb, tab, x)
+  if (!name || !names) {
     ws.autoFilter = { ref: rectName(x), columns: columns.filter(c => c.filters) } satisfies AutoFilter as never
     return
   }
@@ -141,11 +160,13 @@ function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters,
 export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
   const wb = new Workbook(snap)
   const file = new ExcelJS.Workbook()
-  for (const [i, t] of wb.tabInfo().entries()) {
+  let count = 0
+  for (const t of wb.tabInfo()) {
     const ws = file.addWorksheet(t.name)
     for (const [c, px] of Object.entries(t.widths)) ws.getColumn(Number(c) + 1).width = (px - 5) / 7
+    for (const [r, px] of Object.entries(t.heights ?? {})) ws.getRow(Number(r) + 1).height = px * .75
     if (!t.rows || !t.cols) continue
-    if (t.table) writeTable(ws, wb, t.name, t.table, `Table${i + 1}`)
+    if (t.tables) writeTables(ws, wb, t.name, t.tables, () => `Table${++count}`)
     wb.view(t.name, { r1: 0, c1: 0, r2: t.rows - 1, c2: t.cols - 1 }).forEach((row, r) => row.forEach(({ v, f, e, s }, c) => {
       if (v === null && !f && !s) return
       const cell = ws.getCell(r + 1, c + 1)

@@ -22,7 +22,10 @@ export interface Table extends Rect { filters: Record<number, Filter> }
 
 export interface TabInfo {
   name: string; rows: number; cols: number; widths: Record<number, number>
-  table?: Table
+  /** Only the rows that are not of the standard height, in pixels. */
+  heights?: Record<number, number>
+  /** Tables never overlap. */
+  tables?: Table[]
   /** Rows left out by the filters, as first and last of each run. */
   hidden?: [number, number][]
 }
@@ -37,7 +40,9 @@ export interface CellView { v: Raw; f?: string; e?: true; s?: Style }
 
 export interface Snapshot {
   styles: Style[]
-  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number>; table?: Table }[]
+  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number>; heights?: Record<number, number>; tables?: Table[]
+    /** Workbooks saved when a tab had only one table. */
+    table?: Table }[]
 }
 
 export interface Revision {

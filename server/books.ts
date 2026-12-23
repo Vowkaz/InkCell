@@ -53,7 +53,7 @@ export class Books {
   state(id: number): BookState {
     const o = this.get(id)
     const { name, updatedAt } = this.store.book(id)!
-    return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo().map(t => (t.table ? { ...t, hidden: o.wb.hiddenRows(t.name) } : t)), messages: this.store.messages(id), revisions: this.store.revisions(id),
+    return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo().map(t => (t.tables ? { ...t, hidden: o.wb.hiddenRows(t.name) } : t)), messages: this.store.messages(id), revisions: this.store.revisions(id),
       turn: o.turn && { phase: o.turn.phase },
       waiting: o.waiting && { read: o.waiting.docs.length, failed: o.waiting.failed } }
   }
@@ -66,7 +66,7 @@ export class Books {
   }
 
   cells(id: number, tab: string, x: Rect) { const o = this.get(id); return { version: o.version, cells: o.wb.view(tab, x) } }
-  values(id: number, tab: string, c: number, query: string) { return this.get(id).wb.columnValues(tab, c, query, 500) }
+  values(id: number, tab: string, r: number, c: number, query: string) { return this.get(id).wb.columnValues(tab, c, query, 500, r) }
   stats(id: number, tab: string, x: Rect) { return this.get(id).wb.stats(tab, x) }
   snapshot(id: number): Snapshot { return this.get(id).wb.snapshot() }
 
@@ -114,19 +114,31 @@ export class Books {
     })
   }
 
-  /** Turns the selection, or the list around it, into the table of the tab. Without a selection, the table goes back to plain cells. */
-  table(id: number, tab: string, at: Rect | null) {
-    const { wb } = this.get(id)
-    const x = at && wb.detectTable(tab, at)
-    this.manual(id, x ? `Made ${rectName(x)} a table in ${tab}` : `Turned the table back into plain cells in ${tab}`, wb => wb.setTable(tab, x), true)
+  /** Turns the selection, or the list around it, into a table. */
+  table(id: number, tab: string, at: Rect) {
+    const x = this.get(id).wb.detectTable(tab, at)
+    this.manual(id, `Made ${rectName(x)} a table in ${tab}`, wb => { wb.setTable(tab, x) }, true)
   }
 
-  sort(id: number, tab: string, c: number, descending: boolean) {
-    this.manual(id, `Sorted by column ${colName(c)} in ${tab}`, wb => { wb.sortTable(tab, c, descending) })
+  /** The table under the selection goes back to plain cells. */
+  untable(id: number, tab: string, at: Rect) {
+    this.manual(id, `Turned the table back into plain cells in ${tab}`, wb => wb.removeTable(tab, at), true)
   }
 
-  filter(id: number, tab: string, c: number, filter: Filter | null) {
-    this.manual(id, `${filter ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${tab}`, wb => wb.setFilter(tab, c, filter), true)
+  sort(id: number, tab: string, r: number, c: number, descending: boolean) {
+    this.manual(id, `Sorted by column ${colName(c)} in ${tab}`, wb => { wb.sortTable(tab, c, descending, r) })
+  }
+
+  filter(id: number, tab: string, r: number, c: number, filter: Filter | null) {
+    this.manual(id, `${filter ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${tab}`, wb => wb.setFilter(tab, c, filter, r), true)
+  }
+
+  /** Columns or rows dragged by their border, first and last included. */
+  resize(id: number, tab: string, axis: 'rows' | 'columns', from: number, to: number, px: number) {
+    this.manual(id, `Resized ${axis} in ${tab}`, wb => {
+      if (axis === 'rows') wb.setHeight(tab, `${from + 1}:${to + 1}`, px)
+      else wb.setWidth(tab, `${colName(from)}:${colName(to)}`, px)
+    }, true)
   }
 
   private manual(id: number, label: string, edit: (wb: Workbook) => void, always = false) {

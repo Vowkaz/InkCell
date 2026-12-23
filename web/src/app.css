@@ -61,7 +61,7 @@
 .heads { position: sticky; top: 0; z-index: 3; height: 28px; }
 .heads .colhead, .line .cell, .line .celledit { position: absolute; top: 0; }
 .heads .corner { position: sticky; left: 0; z-index: 2; }
-.line { position: absolute; left: 0; height: 28px; }
+.line { position: absolute; left: 0; height: var(--row); }
 .line.frozen { top: 28px; }
 .line .rowhead { position: sticky; left: 0; z-index: 2; }
 .line .celledit { z-index: 1; }

@@ -5,6 +5,8 @@ import type { CellView, Change, ColumnValue, Filter, Raw, Rect, Snapshot, Stats,
 
 export const MAX_ROWS = 200_000
 export const MAX_COLS = 1_000
+/** From one line of text without margins to the tallest row Excel takes. */
+export const clampHeight = (px: number) => Math.round(Math.min(545, Math.max(21, px)))
 const MAX_FILL_CELLS = 1_000_000
 
 const HF_CONFIG = {
@@ -15,10 +17,18 @@ const HF_CONFIG = {
   dateFormats: ['YYYY-MM-DD', 'DD/MM/YYYY'],
 }
 
-interface Tab { name: string; id: number; styles: (Style | undefined)[][]; widths: Record<number, number>; table?: Table }
+interface Tab { name: string; id: number; styles: (Style | undefined)[][]; widths: Record<number, number>; heights: Record<number, number>; tables: Table[] }
 
 const plain = (x: unknown): Raw => (x instanceof DetailedCellError ? x.value : ((x ?? null) as Raw))
 const area = (x: Rect) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
+
+const overlap = (a: Rect, b: Rect) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2
+const TOTAL = /^\s*((sub|grand )?total|soma\b|итого|всего|合计|合計)/i
+/** Rows of the same tab that a formula refers to, first and last. */
+function rowsIn(formula: string): [number, number][] {
+  const refs = formula.replace(/"[^"]*"/g, '').matchAll(/(?<![\w.!:$'])\$?[A-Z]{1,3}\$?(\d+)(?::\$?[A-Z]{1,3}\$?(\d+))?(?![\w(])/g)
+  return [...refs].map(m => { const [a, b] = [Number(m[1]) - 1, Number(m[2] ?? m[1]) - 1]; return [Math.min(a, b), Math.max(a, b)] })
+}
 
 const NO_LIST = 'No list was found here. Select it with its headers in the first row.'
 /** What a filter calls a cell: the text it shows, whatever the reader's language. */
@@ -61,7 +71,7 @@ function coalesce(list: Change[]): Change[] {
   return out.sort((a, b) => a.tab.localeCompare(b.tab) || a.c1 - b.c1 || a.r1 - b.r1)
 }
 
-/** A workbook in memory. HyperFormula owns cell contents; styles and widths live beside it. */
+/** A workbook in memory. HyperFormula owns cell contents; styles, widths and heights live beside it. */
 export class Workbook {
   private hf: HyperFormula
   private tabs: Tab[]
@@ -78,7 +88,8 @@ export class Workbook {
       id: this.hf.getSheetId(t.name)!,
       styles: t.styles.map(row => (row ?? []).map(i => (i == null ? undefined : snap.styles[i]))),
       widths: { ...t.widths },
-      table: structuredClone(t.table),
+      heights: { ...t.heights },
+      tables: structuredClone(t.tables ?? (t.table ? [t.table] : [])),
     }))
   }
 
@@ -104,14 +115,15 @@ export class Workbook {
         cells: this.hf.getSheetSerialized(t.id) as Raw[][],
         styles: Array.from(t.styles, row => Array.from(row ?? [], index)),
         widths: { ...t.widths },
-        ...(t.table && { table: structuredClone(t.table) }),
+        ...(Object.keys(t.heights).length && { heights: { ...t.heights } }),
+        ...(t.tables.length && { tables: structuredClone(t.tables) }),
       })),
       styles,
     }
   }
 
   tabInfo(): TabInfo[] {
-    return this.tabs.map(t => ({ name: t.name, ...this.size(t), widths: { ...t.widths }, ...(t.table && { table: structuredClone(t.table) }) }))
+    return this.tabs.map(t => ({ name: t.name, ...this.size(t), widths: { ...t.widths }, ...(Object.keys(t.heights).length && { heights: { ...t.heights } }), ...(t.tables.length && { tables: structuredClone(t.tables) }) }))
   }
 
   /** Ranges changed since the last call, in current coordinates. */
@@ -296,16 +308,24 @@ export class Workbook {
   detectTable(tabName: string, at: Rect): Rect {
     const t = this.tab(tabName)
     const { rows, cols } = this.size(t)
+    const x = { ...at }
+    const row = (r: number) => this.count(t, x, r) > 0
+    const col = (c: number) => { for (let r = x.r1; r <= x.r2; r++) if (this.filled(t, r, c)) return true; return false }
+    const trim = () => {
+      while (x.r1 < x.r2 && !row(x.r1)) x.r1++
+      while (x.r2 > x.r1 && !row(x.r2)) x.r2--
+      while (x.c1 < x.c2 && !col(x.c1)) x.c1++
+      while (x.c2 > x.c1 && !col(x.c2)) x.c2--
+    }
+    if (x.r1 >= rows || x.c1 >= cols) throw new Error(NO_LIST)
     if (area(at) > 1) {
-      const x = this.clip(t, at)
-      if (!x || x.r2 === x.r1) throw new Error(NO_LIST)
+      Object.assign(x, this.clip(t, at))
+      trim()
+      // Only the records were selected, and their headers are right above.
+      if (x.r1 > 0 && !this.headerLike(t, x, x.r1) && this.headerLike(t, x, x.r1 - 1)) x.r1--
+      if (x.r2 === x.r1) throw new Error(NO_LIST)
       return x
     }
-    const filled = (r: number, c: number) => { const v = this.hf.getCellValue({ sheet: t.id, row: r, col: c }); return v !== null && v !== '' }
-    const row = (r: number) => { for (let c = x.c1; c <= x.c2; c++) if (filled(r, c)) return true; return false }
-    const col = (c: number) => { for (let r = x.r1; r <= x.r2; r++) if (filled(r, c)) return true; return false }
-    const x = { ...at }
-    if (x.r1 >= rows || x.c1 >= cols) throw new Error(NO_LIST)
     for (let grew = true; grew;) {
       grew = false
       while (x.r1 > 0 && row(x.r1 - 1)) { x.r1--; grew = true }
@@ -313,60 +333,155 @@ export class Workbook {
       while (x.c1 > 0 && col(x.c1 - 1)) { x.c1--; grew = true }
       while (x.c2 < cols - 1 && col(x.c2 + 1)) { x.c2++; grew = true }
     }
-    // The cell itself may be empty, beside the list.
-    while (x.r1 < x.r2 && !row(x.r1)) x.r1++
-    while (x.r2 > x.r1 && !row(x.r2)) x.r2--
-    while (x.c1 < x.c2 && !col(x.c1)) x.c1++
-    while (x.c2 > x.c1 && !col(x.c2)) x.c2--
-    const count = (r: number) => { let n = 0; for (let c = x.c1; c <= x.c2; c++) if (filled(r, c)) n++; return n }
-    while (x.c2 > x.c1 && x.r2 > x.r1 && count(x.r1) === 1) x.r1++
-    // A total adds up its own column. When the row above does it too, it is a column of formulas.
-    const adds = (r: number, c: number) => {
-      const m = /([A-Z]+)\$?\d+:\$?([A-Z]+)\$?\d+/i.exec(this.hf.getCellFormula({ sheet: t.id, row: r, col: c }) ?? '')
-      return !!m && m[1].toUpperCase() === colName(c) && m[2].toUpperCase() === colName(c)
+    // A cell on the blank row or column between two lists reaches both. The one above, or to the left, is meant.
+    const from = (r: number, c: number) => this.detectTable(tabName, { r1: r, c1: c, r2: r, c2: c })
+    if (!row(at.r1)) for (const r of [at.r1 - 1, at.r1 + 1]) if (r >= x.r1 && r <= x.r2) for (let c = x.c1; c <= x.c2; c++) if (this.filled(t, r, c)) return from(r, c)
+    if (!col(at.c1)) for (const c of [at.c1 - 1, at.c1 + 1]) if (c >= x.c1 && c <= x.c2) for (let r = x.r1; r <= x.r2; r++) if (this.filled(t, r, c)) return from(r, c)
+    trim()
+    if (x.c2 > x.c1) {
+      let r = x.r1
+      while (r < x.r2 && this.count(t, x, r) === 1) r++
+      // Below its title a list has headers, or goes straight to the records. Then the title is the header.
+      if (r < x.r2 && this.headerLike(t, x, r)) x.r1 = r
+      else if (r > x.r1) x.r1 = r - 1
     }
-    for (let c = x.c1; c <= x.c2 && x.r2 - x.r1 > 1; c++) if (adds(x.r2, c) && !adds(x.r2 - 1, c)) { x.r2--; break }
+    if (!this.headerLike(t, x, x.r1)) throw new Error(NO_LIST)
+    const last = x.r2
+    while (x.r2 - x.r1 > 1 && this.namedTotal(t, x, x.r2)) x.r2--
+    if (x.r2 === last && x.r2 - x.r1 > 1 && this.addsUp(t, x, x.r2)) x.r2--
     if (x.r2 === x.r1) throw new Error(NO_LIST)
     return x
   }
 
-  /** Makes a range the table of its tab, in place of any other, or takes it away. Cells do not change. */
-  setTable(tabName: string, at: Rect | null) {
+  private filled(t: Tab, r: number, c: number) { const v = this.hf.getCellValue({ sheet: t.id, row: r, col: c }); return v !== null && v !== '' }
+  private count(t: Tab, x: Rect, r: number) { let n = 0; for (let c = x.c1; c <= x.c2; c++) if (this.filled(t, r, c)) n++; return n }
+
+  /** Headers are text, dates or years. An amount means the row is a record. */
+  private headerLike(t: Tab, x: Rect, r: number): boolean {
+    let any = false
+    for (let c = x.c1; c <= x.c2; c++) {
+      if (!this.filled(t, r, c)) continue
+      const { v, e, s } = this.cell(t, r, c)
+      const year = Number.isInteger(v) && (v as number) >= 1900 && (v as number) <= 2100 && (!s?.numFmt || s.numFmt === '0')
+      if (e || !(typeof v === 'string' || year || (typeof v === 'number' && isDateFmt(s?.numFmt)))) return false
+      any = true
+    }
+    return any
+  }
+
+  /** A row called "Total". A record can start with that word too, so a longer name needs a formula or bold text. */
+  private namedTotal(t: Tab, x: Rect, r: number): boolean {
+    let label: CellView | undefined
+    let formula = false
+    for (let c = x.c1; c <= x.c2; c++) {
+      const cell = this.cell(t, r, c)
+      if (cell.f) formula = true
+      else if (!label && typeof cell.v === 'string' && cell.v) label = cell
+    }
+    return !!label && TOTAL.test(String(label.v)) && (formula || !!label.s?.bold || /^\s*(\S+|grand total|total geral)\s*:?\s*$/i.test(String(label.v)))
+  }
+
+  /** The row has a formula over several other rows of the list, and it is not a formula that the whole column repeats. */
+  private addsUp(t: Tab, x: Rect, r: number): boolean {
+    for (let c = x.c1; c <= x.c2; c++) {
+      const f = this.hf.getCellFormula({ sheet: t.id, row: r, col: c })
+      if (!f) continue
+      const others = new Set<number>()
+      for (const [a, b] of rowsIn(f)) for (let i = Math.max(a, x.r1 + 1); i <= Math.min(b, x.r2) && others.size < 2; i++) if (i !== r) others.add(i)
+      if (others.size < 2) continue
+      /** The next cell of the column that is not blank, in one direction, has the same formula for its own row. */
+      const same = (by: number) => {
+        let n = r + by
+        while (n > x.r1 && n <= x.r2 && !this.filled(t, n, c)) n += by
+        if (n <= x.r1 || n > x.r2) return false
+        const there = { r1: n, r2: n, c1: c, c2: c }
+        return this.hf.getCellFormula({ sheet: t.id, row: n, col: c }) === this.hf.getFillRangeData(this.hfRange(t, { ...there, r1: r, r2: r }), this.hfRange(t, there), true)[0][0]
+      }
+      if (!same(-1) && !same(1)) return true
+    }
+    return false
+  }
+
+  /** Runs of records, as first and last. Titles of sections and totals stand between them and stay where they are when sorting. */
+  private records(t: Tab, x: Rect): [number, number][] {
+    const look = (r: number) => { const s = t.styles[r]?.[x.c1]; return `${!!s?.bold} ${s?.bg ?? ''}` }
+    const fixed = new Set<number>()
+    const alone: number[] = []
+    const usual = new Set(['false '])
+    for (let r = x.r1 + 1; r <= x.r2; r++) {
+      const n = this.count(t, x, r)
+      if (n === 1 && x.c2 > x.c1 && typeof this.cell(t, r, x.c1).v === 'string' && this.filled(t, r, x.c1)) alone.push(r)
+      else if (n && (this.namedTotal(t, x, r) || this.addsUp(t, x, r))) fixed.add(r)
+      else if (n) usual.add(look(r))
+    }
+    // A name with nothing beside it can be a record still to be filled in. The title of a section looks different from the records.
+    for (const r of alone) if (!usual.has(look(r))) fixed.add(r)
+    const out: [number, number][] = []
+    for (let r = x.r1 + 1; r <= x.r2; r++) {
+      if (fixed.has(r)) continue
+      const last = out.at(-1)
+      if (last?.[1] === r - 1) last[1] = r
+      else out.push([r, r])
+    }
+    return out
+  }
+
+  /** Makes a range a table, in place of those it overlaps. Cells do not change. */
+  setTable(tabName: string, at: Rect): Rect {
     const t = this.tab(tabName)
-    if (!at) { t.table = undefined; return }
     const x = this.clip(t, at)
     if (!x || x.r2 === x.r1) throw new Error(NO_LIST)
-    const filters = Object.fromEntries(Object.entries(t.table?.filters ?? {}).filter(([c]) => Number(c) >= x.c1 && Number(c) <= x.c2))
-    t.table = { r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2, filters }
+    const old = t.tables.filter(o => overlap(o, x))
+    const filters = Object.fromEntries(old.flatMap(o => Object.entries(o.filters)).filter(([c]) => Number(c) >= x.c1 && Number(c) <= x.c2))
+    t.tables = [...t.tables.filter(o => !old.includes(o)), { r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2, filters }].sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1)
+    return x
   }
 
-  /** Rows typed or pasted right below the table join it, unless the first one looks like a total. */
+  /** The tables that a range touches, or all of them, go back to plain cells. */
+  removeTable(tabName: string, at: Rect | null) {
+    const t = this.tab(tabName)
+    const left = at ? t.tables.filter(o => !overlap(o, at)) : []
+    if (left.length === t.tables.length) throw new Error(`There is no table in ${t.name}.`)
+    t.tables = left
+  }
+
+  /** New rows right below a table and new columns right beside it join it, unless the row looks like a total. */
   growTable(tabName: string, x: Rect) {
     const t = this.tab(tabName)
-    const { table } = t
-    if (!table || x.r1 <= table.r1 || x.r1 > table.r2 + 1 || x.r2 <= table.r2 || x.c1 < table.c1 || x.c2 > table.c2) return
-    for (let c = table.c1; c <= table.c2; c++) {
-      const { v, f } = this.cell(t, table.r2 + 1, c)
-      if (f || (typeof v === 'string' && /^\s*((sub|grand )?total|soma\b|итого|всего|合计|合計)/i.test(v))) return
+    for (const table of t.tables) {
+      const below = x.r1 > table.r1 && x.r1 <= table.r2 + 1 && x.r2 > table.r2 && x.c1 >= table.c1 && x.c1 <= table.c2
+      const beside = x.c1 >= table.c1 && x.c1 <= table.c2 + 1 && x.c2 > table.c2 && x.r1 >= table.r1 && x.r1 <= table.r2
+      const next = { ...table, r2: below ? x.r2 : table.r2, c2: beside ? x.c2 : table.c2 }
+      if (!below && !beside) continue
+      if (t.tables.some(o => o !== table && overlap(o, next))) continue
+      // Cells that were already there were left out of the table on purpose.
+      const had = (r: number, c: number) => (r < x.r1 || r > x.r2 || c < x.c1 || c > x.c2) && this.filled(t, r, c)
+      let taken = false
+      if (below) for (let c = table.c1; c <= table.c2; c++) taken ||= had(table.r2 + 1, c)
+      if (beside) for (let r = table.r1; r <= table.r2; r++) taken ||= had(r, table.c2 + 1)
+      if (taken || (below && (this.namedTotal(t, next, table.r2 + 1) || this.addsUp(t, next, table.r2 + 1)))) continue
+      table.r2 = next.r2; table.c2 = next.c2
     }
-    table.r2 = x.r2
   }
 
-  private tableAt(tabName: string, c?: number): { t: Tab; table: Table } {
+  /** The table with a column. A row tells apart tables that share it. */
+  tableAt(tabName: string, c: number, r?: number): { t: Tab; table: Table } {
     const t = this.tab(tabName)
-    if (!t.table) throw new Error(`There is no table in ${t.name}.`)
-    if (c !== undefined && (c < t.table.c1 || c > t.table.c2)) throw new Error(`Column ${colName(c)} is outside the table.`)
-    return { t, table: t.table }
+    if (!t.tables.length) throw new Error(`There is no table in ${t.name}.`)
+    const found = t.tables.filter(x => c >= x.c1 && c <= x.c2 && (r === undefined || (r >= x.r1 && r <= x.r2)))
+    if (!found.length) throw new Error(`Column ${colName(c)} is outside the table.`)
+    if (found.length > 1) throw new Error(`Column ${colName(c)} is in more than one table. Name a cell of the one you mean.`)
+    return { t, table: found[0] }
   }
 
-  sortTable(tabName: string, c: number, descending: boolean): Rect {
-    const { table: { r1, c1, r2, c2 } } = this.tableAt(tabName, c)
-    this.sort(tabName, `${cellName(r1 + 1, c1)}:${cellName(r2, c2)}`, [{ column: colName(c), descending }])
-    return { r1: r1 + 1, c1, r2, c2 }
+  /** Sorts the records between one title or total and the next. */
+  sortTable(tabName: string, c: number, descending: boolean, r?: number) {
+    const { t, table } = this.tableAt(tabName, c, r)
+    for (const [a, b] of this.records(t, table)) if (b > a) this.sort(tabName, `${cellName(a, table.c1)}:${cellName(b, table.c2)}`, [{ column: colName(c), descending }])
   }
 
-  setFilter(tabName: string, c: number, filter: Filter | null) {
-    const { table } = this.tableAt(tabName, c)
+  setFilter(tabName: string, c: number, filter: Filter | null, r?: number) {
+    const { table } = this.tableAt(tabName, c, r)
     if (filter && (filter.keep || filter.values.length)) table.filters[c] = { keep: filter.keep, values: [...new Set(filter.values)] }
     else delete table.filters[c]
   }
@@ -374,12 +489,13 @@ export class Workbook {
   /** Rows the filters leave out now, as first and last of each run. */
   hiddenRows(tabName: string): [number, number][] {
     const t = this.tab(tabName)
+    const rows = new Set<number>()
+    for (const table of t.tables) {
+      const filters = Object.entries(table.filters).map(([c, f]) => ({ c: Number(c), keep: f.keep, values: new Set(f.values) }))
+      if (filters.length) for (let r = table.r1 + 1; r <= table.r2; r++) if (!filters.every(f => f.values.has(filterKey(this.cell(t, r, f.c))) === f.keep)) rows.add(r)
+    }
     const out: [number, number][] = []
-    if (!t.table) return out
-    const filters = Object.entries(t.table.filters).map(([c, f]) => ({ c: Number(c), keep: f.keep, values: new Set(f.values) }))
-    if (!filters.length) return out
-    for (let r = t.table.r1 + 1; r <= t.table.r2; r++) {
-      if (filters.every(f => f.values.has(filterKey(this.cell(t, r, f.c))) === f.keep)) continue
+    for (const r of [...rows].sort((a, b) => a - b)) {
       const last = out.at(-1)
       if (last?.[1] === r - 1) last[1] = r
       else out.push([r, r])
@@ -399,11 +515,11 @@ export class Workbook {
   }
 
   /** The different values of a table column, sorted, with how many there are before the limit. */
-  columnValues(tabName: string, c: number, query: string, limit: number): { total: number; values: ColumnValue[] } {
-    const { t, table } = this.tableAt(tabName, c)
+  columnValues(tabName: string, c: number, query: string, limit: number, r?: number): { total: number; values: ColumnValue[] } {
+    const { t, table } = this.tableAt(tabName, c, r)
     const found = new Map<string, ColumnValue>()
-    for (let r = table.r1 + 1; r <= table.r2; r++) {
-      const { v, s } = this.cell(t, r, c)
+    for (let i = table.r1 + 1; i <= table.r2; i++) {
+      const { v, s } = this.cell(t, i, c)
       const cell: CellView = { v, ...(s?.numFmt && { s: { numFmt: s.numFmt } }) }
       const key = filterKey(cell)
       const had = found.get(key)
@@ -464,6 +580,13 @@ export class Workbook {
     for (let c = x.c1; c <= x.c2; c++) t.widths[c] = Math.round(Math.min(800, Math.max(30, px)))
   }
 
+  setHeight(tabName: string, rows: string, px: number) {
+    const t = this.tab(tabName)
+    const x = this.parse(t, rows.includes(':') ? rows : `${rows}:${rows}`)
+    this.checkBounds(x)
+    for (let r = x.r1; r <= x.r2; r++) t.heights[r] = clampHeight(px)
+  }
+
   insert(tabName: string, axis: 'rows' | 'columns', at: number, count: number) {
     const t = this.tab(tabName)
     const { rows, cols } = this.size(t)
@@ -475,18 +598,16 @@ export class Workbook {
       if (at < dims.height) this.hf.addRows(t.id, [at, count])
       if (at < t.styles.length) t.styles.splice(at, 0, ...Array.from({ length: count }, () => []))
       if (at < old.length) old.splice(at, 0, ...Array.from({ length: count }, () => []))
+      t.heights = this.shiftSizes(t.heights, r => (r >= at ? r + count : r))
     } else {
       if (at < dims.width) this.hf.addColumns(t.id, [at, count])
       for (const row of t.styles) if (row && at < row.length) row.splice(at, 0, ...Array<undefined>(count).fill(undefined))
       for (const row of old) if (at < row.length) row.splice(at, 0, ...Array<null>(count).fill(null))
-      t.widths = this.shiftWidths(t.widths, c => (c >= at ? c + count : c))
+      t.widths = this.shiftSizes(t.widths, c => (c >= at ? c + count : c))
     }
     const move = (n: number) => (n >= at ? n + count : n)
-    if (t.table) {
-      const { r1, r2, c1, c2, filters } = t.table
-      t.table = isRow ? { r1: move(r1), r2: move(r2), c1, c2, filters }
-        : { r1, r2, c1: move(c1), c2: move(c2), filters: Object.fromEntries(Object.entries(filters).map(([c, f]) => [move(Number(c)), f])) }
-    }
+    t.tables = t.tables.map(({ r1, r2, c1, c2, filters }) => (isRow ? { r1: move(r1), r2: move(r2), c1, c2, filters }
+        : { r1, r2, c1: move(c1), c2: move(c2), filters: Object.fromEntries(Object.entries(filters).map(([c, f]) => [move(Number(c)), f])) }))
     this.touched = this.touched.map(x => (x.tab !== t.name ? x : isRow ? { ...x, r1: move(x.r1), r2: move(x.r2) } : { ...x, c1: move(x.c1), c2: move(x.c2) }))
     const last = { r: Math.max(rows - 1, 0), c: Math.max(cols - 1, 0) }
     this.touch(t, isRow ? { r1: at, r2: at + count - 1, c1: 0, c2: last.c } : { r1: 0, r2: last.r, c1: at, c2: at + count - 1 })
@@ -501,22 +622,22 @@ export class Workbook {
       if (n > 0) this.hf.removeRows(t.id, [at, n])
       t.styles.splice(at, count)
       this.before.get(t.id)?.splice(at, count)
+      t.heights = this.shiftSizes(t.heights, r => (r < at ? r : r < at + count ? -1 : r - count))
     } else {
       if (n > 0) this.hf.removeColumns(t.id, [at, n])
       for (const row of t.styles) row?.splice(at, count)
       for (const row of this.before.get(t.id) ?? []) row.splice(at, count)
-      t.widths = this.shiftWidths(t.widths, c => (c < at ? c : c < at + count ? -1 : c - count))
+      t.widths = this.shiftSizes(t.widths, c => (c < at ? c : c < at + count ? -1 : c - count))
     }
     const end = at + count
     const clip = (a: number, b: number): [number, number] => [a < at ? a : Math.max(at, a - count), b < at ? b : b < end ? at - 1 : b - count]
-    if (t.table) {
-      const { r1, r2, c1, c2, filters } = t.table
+    t.tables = t.tables.flatMap(({ r1, r2, c1, c2, filters }) => {
       const [a, b] = isRow ? clip(r1, r2) : clip(c1, c2)
       // Without its header, or without rows, it is no longer a table.
-      if (isRow ? b <= a || (r1 >= at && r1 < end) : b < a) t.table = undefined
-      else if (isRow) t.table = { r1: a, r2: b, c1, c2, filters }
-      else t.table = { r1, r2, c1: a, c2: b, filters: Object.fromEntries(Object.entries(filters).flatMap(([k, f]) => { const c = Number(k); return c >= at && c < end ? [] : [[c < at ? c : c - count, f]] })) }
-    }
+      if (isRow ? b <= a || (r1 >= at && r1 < end) : b < a) return []
+      if (isRow) return [{ r1: a, r2: b, c1, c2, filters }]
+      return [{ r1, r2, c1: a, c2: b, filters: Object.fromEntries(Object.entries(filters).flatMap(([k, f]) => { const c = Number(k); return c >= at && c < end ? [] : [[c < at ? c : c - count, f]] })) }]
+    })
     this.touched = this.touched.flatMap(x => {
       if (x.tab !== t.name) return [x]
       const [a, b] = isRow ? clip(x.r1, x.r2) : clip(x.c1, x.c2)
@@ -527,7 +648,7 @@ export class Workbook {
   addTab(name: string) {
     this.checkTabName(name)
     this.hf.addSheet(name)
-    this.tabs.push({ name, id: this.hf.getSheetId(name)!, styles: [], widths: {} })
+    this.tabs.push({ name, id: this.hf.getSheetId(name)!, styles: [], widths: {}, heights: {}, tables: [] })
   }
 
   renameTab(name: string, next: string) {
@@ -634,9 +755,9 @@ export class Workbook {
     this.touched.push({ tab: t.name, r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2 })
   }
 
-  private shiftWidths(w: Record<number, number>, move: (c: number) => number) {
+  private shiftSizes(sizes: Record<number, number>, move: (i: number) => number) {
     const out: Record<number, number> = {}
-    for (const [c, px] of Object.entries(w)) { const n = move(Number(c)); if (n >= 0) out[n] = px }
+    for (const [i, px] of Object.entries(sizes)) { const n = move(Number(i)); if (n >= 0) out[n] = px }
     return out
   }
 }

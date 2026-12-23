@@ -6,7 +6,7 @@ import { display, editable, typedNumber } from '../../shared/format.ts'
 import type { CellView, Change, Rect, TabInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { t } from './lang.ts'
-import { rowMap } from './rows.ts'
+import { rowMap, rowTops } from './rows.ts'
 import { darkFill, darkText } from './shade.ts'
 import TableMenu from './TableMenu.vue'
 import { dark } from './theme.ts'
@@ -14,7 +14,7 @@ import { dark } from './theme.ts'
 const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean }>()
 const emit = defineEmits<{ select: [Rect]; error: [string] }>()
 
-const ROW = 28, WIDTH = 110, WIDEST = 260, CR = 100, CC = 40
+const ROW = 28, LOWEST = 21, NARROWEST = 30, WIDTH = 110, WIDEST = 260, CR = 100, CC = 40
 const scroller = useTemplateRef('scroller')
 const editor = useTemplateRef<HTMLInputElement[]>('editor')
 const view = reactive({ top: 0, left: 0, w: 1200, h: 800 })
@@ -36,11 +36,14 @@ const needs = computed(() => {
   for (const [key, { needs }] of chunks) { const from = Number(key.split(':')[1]) * CC; needs.forEach((w, i) => { out[from + i] = Math.max(out[from + i] ?? 0, w) }) }
   return out
 })
+/** The columns or rows whose border is being dragged, or was just dropped and is not saved yet. */
+const sizing = ref<{ axis: 'rows' | 'columns'; from: number; to: number; px: number; saving?: boolean } | null>(null)
+const sized = (axis: 'rows' | 'columns', i: number) => { const s = sizing.value; return s?.axis === axis && i >= s.from && i <= s.to ? s.px : undefined }
 /** Left edge of every column, plus the total width. */
 const lefts = computed(() => {
   const out = [HEAD.value]
   for (let c = 0; c < cols.value; c++) {
-    const w = Math.max(props.tab.widths[c] ?? WIDTH, needs.value[c] ?? 0)
+    const w = Math.max(sized('columns', c) ?? props.tab.widths[c] ?? WIDTH, needs.value[c] ?? 0)
     out.push(out[c] + (pinned.value && c === 0 ? Math.min(w, Math.max(96, Math.round(view.w * .38))) : w))
   }
   return out
@@ -52,9 +55,19 @@ const total = computed(() => lefts.value[cols.value])
 /** Filters hide rows, so a row and its place on the screen can differ. */
 const map = computed(() => rowMap(props.tab.hidden ?? []))
 const places = computed(() => rows.value - map.value.count)
+const heights = computed(() => {
+  const s = sizing.value
+  if (s?.axis !== 'rows') return props.tab.heights ?? {}
+  const out = { ...props.tab.heights }
+  for (let r = s.from; r <= s.to; r++) out[r] = s.px
+  return out
+})
+const height = (r: number) => heights.value[r] ?? ROW
+const tops = computed(() => rowTops(map.value, heights.value, ROW))
+const topOf = (r: number) => tops.value.top(map.value.of(r))
 const shownRows = computed(() => {
-  const a = Math.max(0, Math.floor(view.top / ROW) - 5)
-  const b = Math.min(places.value - 1, Math.ceil((view.top + view.h) / ROW) + 5)
+  const a = Math.max(0, tops.value.at(view.top) - 5)
+  const b = Math.min(places.value - 1, tops.value.at(view.top + view.h) + 6)
   return Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => map.value.at(a + i))
 })
 const shownCols = computed(() => {
@@ -62,11 +75,18 @@ const shownCols = computed(() => {
   for (let c = 0; c < cols.value; c++) if ((pinned.value && c === 0) || lefts.value[c + 1] > view.left && lefts.value[c] < view.left + view.w) out.push(c)
   return out
 })
-const table = computed(() => props.tab.table)
-/** Once its header scrolls away, a copy of it stays under the column letters while there are rows of the table below. */
-const frozen = computed(() => !!table.value && view.top > map.value.of(table.value.r1) * ROW && view.top < (map.value.of(table.value.r2 + 1) - 1) * ROW)
-const headCols = computed(() => shownCols.value.filter(c => c >= table.value!.c1 && c <= table.value!.c2))
+const tables = computed(() => props.tab.tables ?? [])
+const tableAt = (r: number, c: number) => tables.value.find(x => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2)
+/** Once the header of a table scrolls away, a copy of it stays under the column letters while there are rows of the table below. Tables side by side share it when their headers are on the same row. */
+const frozen = computed(() => {
+  const under = tables.value.filter(x => view.top > topOf(x.r1) && view.top < topOf(x.r2 + 1) - height(x.r1))
+  if (!under.length) return null
+  const r = Math.max(...under.map(x => x.r1))
+  return { r, cols: shownCols.value.filter(c => under.some(x => x.r1 === r && c >= x.c1 && c <= x.c2)) }
+})
 const sel = computed<Rect>(() => ({ r1: Math.min(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), r2: Math.max(anchor.r, focus.r), c2: Math.max(anchor.c, focus.c) }))
+/** The table that holds the whole selection. */
+const table = computed(() => { const x = tableAt(sel.value.r1, sel.value.c1); return x && sel.value.r2 <= x.r2 && sel.value.c2 <= x.c2 ? x : undefined })
 
 const EMPTY: CellView = { v: null }
 function cell(r: number, c: number): CellView {
@@ -107,7 +127,7 @@ async function fetchChunk(key: string, a: number, b: number) {
 }
 function load() {
   const rs = shownRows.value.filter(r => r < props.tab.rows)
-  if (frozen.value) rs.unshift(table.value!.r1)
+  if (frozen.value) rs.unshift(frozen.value.r)
   const cs = shownCols.value.filter(c => c < props.tab.cols)
   if (!rs.length || !cs.length) return
   // Rows on the screen can be far apart in the sheet, so only the blocks that have one are needed.
@@ -116,7 +136,8 @@ function load() {
     if (!loading.has(key) && (chunks.get(key)?.version ?? 0) < props.version) void fetchChunk(key, a, b)
   }
 }
-watch(() => props.tab.name, () => { chunks.clear(); editing.value = null; menu.value = null; pick(0, 0) })
+watch(() => props.version, () => { if (sizing.value?.saving) sizing.value = null })
+watch(() => props.tab.name, () => { chunks.clear(); grip = null; sizing.value = null; editing.value = null; menu.value = null; pick(0, 0) })
 watch(map, m => { if (!m.shows(anchor.r) || !m.shows(focus.r)) pick(m.at(m.of(anchor.r)), anchor.c) })
 watch([shownRows, shownCols, () => props.version, () => props.tab.name], load, { immediate: true, flush: 'post' })
 watch(sel, x => emit('select', x), { immediate: true })
@@ -128,11 +149,13 @@ const changed = (r: number, c: number) => here.value.some(x => r >= x.r1 && r <=
 const inside = (r: number, c: number) => { const x = sel.value; return r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2 }
 const single = computed(() => sel.value.r1 === sel.value.r2 && sel.value.c1 === sel.value.c2)
 
-const inTable = (r: number, c: number) => { const x = table.value; return !!x && r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2 }
-const isHead = (r: number, c: number) => r === table.value?.r1 && inTable(r, c)
-const banded = (r: number, c: number) => inTable(r, c) && (map.value.of(r) - map.value.of(table.value!.r1)) % 2 === 0
+const isHead = (r: number, c: number) => tableAt(r, c)?.r1 === r
+const banded = (r: number, c: number) => { const x = tableAt(r, c); return !!x && (map.value.of(r) - map.value.of(x.r1)) % 2 === 0 }
+const filteredBy = (r: number, c: number) => !!tableAt(r, c)?.filters[c]
 const pin = (c: number) => pinned.value && c === 0
 const place = (c: number): Record<string, string> => ({ width: `${width(c)}px`, ...(!pin(c) && { left: `${lefts.value[c]}px` }) })
+/** A row of the standard height has room for one line only. */
+const wraps = (r: number, v: CellView) => !!v.s?.wrap && typeof v.v === 'string' && height(r) > ROW
 function look(r: number, c: number) {
   const v = cell(r, c), s = v.s ?? {}
   const mark = changed(r, c), pickd = inside(r, c) && !single.value
@@ -140,6 +163,7 @@ function look(r: number, c: number) {
   if (s.bold) style.fontWeight = '700'
   if (s.italic) style.fontStyle = 'italic'
   if (s.align) style.textAlign = s.align
+  if (wraps(r, v)) style.whiteSpace = 'pre-wrap'
   if (!mark && !pickd) {
     if (dark.value) {
       const fill = s.bg && darkFill(s.bg)
@@ -154,7 +178,7 @@ function look(r: number, c: number) {
 /** Text runs over empty cells to its right, as in other spreadsheets. Returns the room it has, or 0 if it needs none. */
 function spill(r: number, c: number): number {
   const v = cell(r, c)
-  if ((pin(c) && view.left > 0) || isHead(r, c) || typeof v.v !== 'string' || v.v.length < 8 || (v.s?.align && v.s.align !== 'left')) return 0
+  if ((pin(c) && view.left > 0) || isHead(r, c) || typeof v.v !== 'string' || v.v.length < 8 || wraps(r, v) || (v.s?.align && v.s.align !== 'left')) return 0
   let end = c + 1
   while (end < cols.value && end < c + 12 && cell(r, end).v === null) end++
   return end > c + 1 ? lefts.value[end] - lefts.value[c] : 0
@@ -169,11 +193,12 @@ function pick(r: number, c: number, extend = false) {
 function reveal(r: number, c: number) {
   const el = scroller.value
   if (!el || c >= cols.value) return
-  const y = map.value.of(r) * ROW, x = lefts.value[c]
-  // The header that stays in place covers one row.
-  const top = y - (table.value && r > table.value.r1 && r <= table.value.r2 ? ROW : 0)
+  const y = topOf(r), x = lefts.value[c]
+  // The header that stays in place covers the rows below it.
+  const top = y - Math.max(0, ...tables.value.filter(x => r > x.r1 && r <= x.r2).map(x => height(x.r1)))
+  const bottom = y + height(r) + ROW
   if (top < el.scrollTop) el.scrollTop = top
-  else if (y + ROW * 2 > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW * 2 - el.clientHeight
+  else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = Math.min(top, bottom - el.clientHeight)
   if (pin(c)) return
   if (x - edge.value < el.scrollLeft) el.scrollLeft = x - edge.value
   else if (lefts.value[c + 1] > el.scrollLeft + el.clientWidth) el.scrollLeft = lefts.value[c + 1] - el.clientWidth
@@ -198,6 +223,35 @@ function busy() {
   if (props.locked) emit('error', t.value.server.busy)
   return props.locked
 }
+let grip: { at: number; px: number } | null = null
+/** Dragging one of several whole columns or rows that are selected resizes them all. */
+function grab(e: PointerEvent, axis: 'rows' | 'columns', i: number) {
+  if (e.button !== 0 || busy()) return
+  const x = sel.value, col = axis === 'columns'
+  const all = col ? x.r1 === 0 && x.r2 >= usedRow() && i >= x.c1 && i <= x.c2 : x.c1 === 0 && x.c2 >= usedCol() && i >= x.r1 && i <= x.r2
+  const px = col ? width(i) : height(i)
+  grip = { at: col ? e.clientX : e.clientY, px }
+  sizing.value = { axis, px, from: all ? (col ? x.c1 : x.r1) : i, to: all ? (col ? x.c2 : x.r2) : i }
+  // Keeps the cursor of the border while the pointer is away from it.
+  ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+}
+function resize(e: PointerEvent) {
+  const s = sizing.value
+  if (!grip || !s) return
+  const px = grip.px + (s.axis === 'columns' ? e.clientX : e.clientY) - grip.at
+  s.px = Math.round(s.axis === 'columns' ? Math.min(800, Math.max(NARROWEST, px)) : Math.min(545, Math.max(LOWEST, px)))
+}
+async function drop() {
+  const s = sizing.value
+  if (!grip || !s) return
+  const same = s.px === grip.px
+  grip = null
+  if (same) { sizing.value = null; return }
+  s.saving = true
+  const { axis, from, to, px } = s
+  try { await api('POST', `/books/${props.book}/resize`, { tab: props.tab.name, axis, from, to, px }) } catch (e) { if (sizing.value === s) sizing.value = null; emit('error', (e as Error).message) }
+}
+function letGo() { if (grip) { grip = null; sizing.value = null } }
 async function edit(r: number, c: number, text = editable(cell(r, c))) {
   if (busy()) return
   pick(r, c)
@@ -252,13 +306,15 @@ async function paste(e: ClipboardEvent) {
 }
 async function toggleTable() {
   if (busy()) return
-  try { await api('POST', `/books/${props.book}/table`, { tab: props.tab.name, range: table.value ? null : sel.value }) } catch (e) { emit('error', (e as Error).message) }
+  try { await api('POST', `/books/${props.book}/${table.value ? 'untable' : 'table'}`, { tab: props.tab.name, range: sel.value }) } catch (e) { emit('error', (e as Error).message) }
 }
-const menu = ref<{ c: number; at: { right: number; bottom: number } } | null>(null)
-function openMenu(c: number, button: Element | null | undefined) {
+const menu = ref<{ r: number; c: number; at: { right: number; bottom: number } } | null>(null)
+const menuTable = computed(() => menu.value && tableAt(menu.value.r, menu.value.c))
+/** `r` is the header row of the table. */
+function openMenu(r: number, c: number, button: Element | null | undefined) {
   if (!button || busy()) return
   const { right, bottom } = button.getBoundingClientRect()
-  menu.value = { c, at: { right, bottom } }
+  menu.value = { r, c, at: { right, bottom } }
 }
 function closeMenu() { menu.value = null; scroller.value?.focus({ preventScroll: true }) }
 async function clear() {
@@ -275,7 +331,7 @@ function key(e: KeyboardEvent) {
     PageUp: [-page, 0], PageDown: [page, 0], Home: [ctrl ? -here : 0, -focus.c], End: [ctrl ? end - here : 0, usedCol() - focus.c],
   }
   const m = moves[e.key]
-  if (e.altKey && e.key === 'ArrowDown') { if (inTable(anchor.r, anchor.c)) openMenu(anchor.c, scroller.value!.querySelector(`[data-menu="${anchor.c}"]`)) }
+  if (e.altKey && e.key === 'ArrowDown') { const x = tableAt(anchor.r, anchor.c); if (x) openMenu(x.r1, anchor.c, scroller.value!.querySelector(`[data-menu="${cellName(x.r1, anchor.c)}"]`)) }
   else if (m) { pick(step(focus.r, m[0]), focus.c + m[1], e.shiftKey); reveal(focus.r, focus.c) }
   else if (e.key === 'Enter' || e.key === 'F2') void edit(anchor.r, anchor.c)
   else if (e.key === 'Delete' || e.key === 'Backspace') void clear()
@@ -294,10 +350,13 @@ onMounted(() => {
   sizes = new ResizeObserver(measure)
   sizes.observe(scroller.value!)
   addEventListener('pointerup', up)
+  addEventListener('pointermove', resize)
+  addEventListener('pointerup', drop)
+  addEventListener('pointercancel', letGo)
   document.addEventListener('paste', paste)
   small.addEventListener('change', onSmall)
 })
-onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); document.removeEventListener('paste', paste); small.removeEventListener('change', onSmall) })
+onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); removeEventListener('pointermove', resize); removeEventListener('pointerup', drop); removeEventListener('pointercancel', letGo); document.removeEventListener('paste', paste); small.removeEventListener('change', onSmall) })
 
 async function show(x: Rect) { await nextTick(); pick(step(x.r1, 0), x.c1); reveal(focus.r, focus.c) }
 defineExpose({ show })
@@ -306,24 +365,24 @@ defineExpose({ show })
 <template>
   <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" class="content" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button><button type="button" class="btn quiet toggle" :aria-pressed="!!table" :title="table ? t.tableOff : t.tableOn" @click="toggleTable">{{ t.table }}</button></div>
   <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
-    <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${(places + 1) * ROW}px` }">
+    <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${tops.top(places) + ROW}px` }">
       <div class="heads" role="row">
         <div class="corner" />
-        <div v-for="c in shownCols" :key="c" class="colhead" role="columnheader" :class="{ on: c >= sel.c1 && c <= sel.c2, pin: pin(c) }" :style="place(c)" @click="pickCol(c, $event.shiftKey)">{{ colName(c) }}</div>
-        <div v-if="frozen" class="line frozen" :style="{ width: `${total}px` }">
-          <div class="rowhead" @click="pickRow(table!.r1, $event.shiftKey)">{{ table!.r1 + 1 }}</div>
-          <div v-for="c in headCols" :key="c" class="cell" v-bind="look(table!.r1, c)" @pointerdown="down($event, table!.r1, c)">{{ shown(table!.r1, c) }}<button type="button" class="thmenu" tabindex="-1" :data-menu="c" :class="{ on: table!.filters[c] }" :aria-label="t.columnMenu(shown(table!.r1, c) || colName(c), !!table!.filters[c])" aria-haspopup="dialog" @pointerdown.stop @click="openMenu(c, $event.currentTarget as Element)">v</button></div>
+        <div v-for="c in shownCols" :key="c" class="colhead" role="columnheader" :class="{ on: c >= sel.c1 && c <= sel.c2, pin: pin(c) }" :style="place(c)" @click="pickCol(c, $event.shiftKey)">{{ colName(c) }}<span class="sizer" :class="{ on: sized('columns', c) }" aria-hidden="true" @pointerdown.stop="grab($event, 'columns', c)" @click.stop /></div>
+        <div v-if="frozen" class="line frozen" :style="{ '--row': `${height(frozen.r)}px`, width: `${total}px` }">
+          <div class="rowhead" @click="pickRow(frozen.r, $event.shiftKey)">{{ frozen.r + 1 }}</div>
+          <div v-for="c in frozen.cols" :key="c" class="cell" v-bind="look(frozen.r, c)" @pointerdown="down($event, frozen.r, c)">{{ shown(frozen.r, c) }}<button type="button" class="thmenu" tabindex="-1" :data-menu="cellName(frozen.r, c)" :class="{ on: filteredBy(frozen.r, c) }" :aria-label="t.columnMenu(shown(frozen.r, c) || colName(c), filteredBy(frozen.r, c))" aria-haspopup="dialog" @pointerdown.stop @click="openMenu(frozen!.r, c, $event.currentTarget as Element)">v</button></div>
         </div>
       </div>
-      <div v-for="r in shownRows" :key="r" class="line" role="row" :aria-rowindex="r + 1" :style="{ top: `${(map.of(r) + 1) * ROW}px`, width: `${total}px` }">
-        <div class="rowhead" role="rowheader" :class="{ on: r >= sel.r1 && r <= sel.r2 }" @click="pickRow(r, $event.shiftKey)">{{ r + 1 }}</div>
+      <div v-for="r in shownRows" :key="r" class="line" role="row" :aria-rowindex="r + 1" :style="{ '--row': `${height(r)}px`, top: `${topOf(r) + ROW}px`, width: `${total}px` }">
+        <div class="rowhead" role="rowheader" :class="{ on: r >= sel.r1 && r <= sel.r2 }" @click="pickRow(r, $event.shiftKey)">{{ r + 1 }}<span class="sizer" :class="{ on: sized('rows', r) }" aria-hidden="true" @pointerdown.stop="grab($event, 'rows', r)" @click.stop /></div>
         <template v-for="c in shownCols" :key="c">
           <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" :class="['celledit', { pin: pin(c) }]" :aria-label="t.edit(cellName(r, c))" :style="{ ...place(c), width: `${Math.max(width(c), 220)}px` }"
             @keydown.enter.prevent.stop="save(1)" @keydown.esc.stop="cancel" @keydown.tab.prevent="save()" @blur="save()">
-          <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template><button v-if="isHead(r, c)" type="button" class="thmenu" tabindex="-1" :data-menu="c" :class="{ on: table!.filters[c] }" :aria-label="t.columnMenu(shown(r, c) || colName(c), !!table!.filters[c])" aria-haspopup="dialog" @pointerdown.stop @dblclick.stop @click="openMenu(c, $event.currentTarget as Element)">v</button></div>
+          <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template><button v-if="isHead(r, c)" type="button" class="thmenu" tabindex="-1" :data-menu="cellName(r, c)" :class="{ on: filteredBy(r, c) }" :aria-label="t.columnMenu(shown(r, c) || colName(c), filteredBy(r, c))" aria-haspopup="dialog" @pointerdown.stop @dblclick.stop @click="openMenu(r, c, $event.currentTarget as Element)">v</button></div>
         </template>
       </div>
     </div>
   </div>
-  <TableMenu v-if="menu && table" :book="book" :tab="tab.name" :column="menu.c" :title="shown(table.r1, menu.c) || colName(menu.c)" :filter="table.filters[menu.c]" :at="menu.at" @close="closeMenu" @error="emit('error', $event)" />
+  <TableMenu v-if="menu && menuTable" :book="book" :tab="tab.name" :row="menu.r" :column="menu.c" :title="shown(menu.r, menu.c) || colName(menu.c)" :filter="menuTable.filters[menu.c]" :at="menu.at" @close="closeMenu" @error="emit('error', $event)" />
 </template>

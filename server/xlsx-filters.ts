@@ -2,7 +2,8 @@ import { createRequire } from 'node:module'
 
 /*
  * exceljs writes the arrows of a filter but not what it filters, and drops that when it reads a file.
- * This fills the gap where it builds and reads that part of the XML. It has no other way in, and its last release is from 2023.
+ * It also reads every row height as if a person had set it.
+ * This fills the gaps where it builds and reads those parts of the XML. It has no other way in, and its last release is from 2023.
  */
 /** `rule` is set on reading when the column filters by something, known here or not. */
 export interface FilterColumn { colId: string; filterButton?: boolean; filters?: { val: string }[]; blank?: boolean; rule?: boolean }
@@ -14,6 +15,7 @@ type Xform = { prototype: Record<string, any> }
 const load = createRequire(import.meta.url)
 const Column: Xform = load('exceljs/lib/xlsx/xform/table/filter-column-xform.js')
 const TableXform: Xform = load('exceljs/lib/xlsx/xform/table/table-xform.js')
+const Row: Xform = load('exceljs/lib/xlsx/xform/sheet/row-xform.js')
 const Sheet: Xform = load('exceljs/lib/xlsx/xform/sheet/auto-filter-xform.js')
 
 function writeColumn(xml: any, { colId, filterButton, filters = [], blank }: FilterColumn) {
@@ -74,3 +76,12 @@ Sheet.prototype.parseOpen = function (node: any) {
   return true
 }
 Sheet.prototype.parseClose = (name: string) => name !== 'autoFilter'
+
+// Excel also stores heights it worked out by itself. Only those a person set count, and exceljs does not tell them apart.
+const openRow = Row.prototype.parseOpen
+Row.prototype.parseOpen = function (node: any) {
+  const own = !this.parser && node.name === 'row'
+  const done = openRow.call(this, node)
+  if (own && !/^(1|true)$/.test(node.attributes.customHeight ?? '')) delete this.model.height
+  return done
+}
