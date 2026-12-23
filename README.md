@@ -9,7 +9,7 @@ A spreadsheet that runs on your computer and is edited by Claude. You ask, Claud
 
 It uses the Claude subscription you already have, through [Claude Code](https://claude.com/claude-code). There is no API key.
 
-[Project page, in Portuguese](https://vowkaz.github.io/InkCell/)
+[Project page](https://vowkaz.github.io/InkCell/)
 
 ## Install
 
@@ -113,7 +113,7 @@ Stop the service first, because both use the same port. `Ctrl+C` stops `npm run 
 - `npm run probe`: checks that your real `claude` can edit a sheet. It uses a little of your plan.
 - `npx tsx scripts/tokens.ts`: updates the colours of the app and of the project page after a change in `design-system/project/tokens.json`.
 
-The project page is `docs/index.html`, published by GitHub Pages.
+The project page is `docs/index.html`, published by GitHub Pages. It is written in Portuguese there; the other four languages are in `docs/texts.js`, so a change to a text goes in both.
 
 ## License
 

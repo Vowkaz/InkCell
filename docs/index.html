@@ -6,6 +6,7 @@
 <title>InkCell: a planilha que o Claude edita</title>
 <meta name="description" content="Planilha que roda no seu computador. Você pede, o Claude edita, e o que mudou fica amarelo.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f9dbe2' d='M0 0h11v16H0z'/%3E%3Cpath fill='%23ffe45c' d='M5 4h9v12H5z'/%3E%3Cpath fill='%23202995' d='M8 0h8v9H8z'/%3E%3C/svg%3E">
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('inkcell-theme') || 'auto' } catch {}</script>
 <link rel="stylesheet" href="tokens.css">
 <style>
 * { box-sizing: border-box; }
@@ -23,10 +24,16 @@ code { font: inherit; }
 .pitch { margin: var(--space-10) 0 var(--space-3); font-size: 24px; line-height: 34px; font-weight: 650; text-wrap: balance; }
 .pitch::before { content: '> ' / ''; color: var(--carbon); }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: var(--space-6) 0 0; }
-.links a { padding: var(--space-1) 0; font-weight: 650; text-decoration: none; }
-.links a::before { content: '[ ' / ''; }
-.links a::after { content: ' ]' / ''; }
-.links a:hover { background: var(--carbon); color: var(--on-carbon); }
+.links a, .links button, .lang { padding: var(--space-1) 0; font-weight: 650; text-decoration: none; }
+.links a::before, .links button::before, .lang::before { content: '[ ' / ''; }
+.links a::after, .links button::after, .lang::after { content: ' ]' / ''; }
+.links a:hover, .links button:hover, .lang:hover { background: var(--carbon); color: var(--on-carbon); }
+.links button { border: 0; background: none; color: var(--carbon); font: inherit; font-weight: 650; cursor: pointer; }
+.lang { color: var(--carbon); white-space: pre; }
+.lang select { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; appearance: none; field-sizing: content; cursor: pointer; }
+.lang option { background: var(--sheet); color: var(--ink); }
+.lang:has(select:focus-visible) { outline: 2px solid var(--carbon); outline-offset: 2px; }
+.lang select:focus-visible { outline: none; }
 
 /* The app itself: the white sheet, and the conversation floating over it. */
 .demo { position: relative; margin: var(--space-10) 0 0; padding: 0 0 72px; }
@@ -82,69 +89,126 @@ footer { margin-top: 64px; padding-bottom: var(--space-10); color: var(--ink-sof
 </picture>
 <main>
   <h1>InkCell</h1>
-  <p class="pitch">Você pede, eu planilho. O que mudar fica amarelo.</p>
-  <p>InkCell é uma planilha que roda no seu computador e é editada pelo Claude, com a sua própria assinatura. Não gostou da mudança? Desfaça.</p>
-  <p class="links"><a href="#instalar">Instalar</a><a href="https://github.com/Vowkaz/InkCell">Código no GitHub</a></p>
+  <p class="pitch" data-t="pitch">Você pede, eu planilho. O que mudar fica amarelo.</p>
+  <p data-t="intro">InkCell é uma planilha que roda no seu computador e é editada pelo Claude, com a sua própria assinatura. Não gostou da mudança? Desfaça.</p>
+  <p class="links"><a href="#instalar" data-t="toInstall">Instalar</a><a href="https://github.com/Vowkaz/InkCell" data-t="toCode">Código no GitHub</a><button type="button" class="theme" hidden></button><label class="lang" hidden><select></select></label></p>
 
   <div class="demo">
-    <table class="sheet" aria-label="Exemplo de planilha: a coluna Total e a linha de soma acabaram de mudar">
+    <table class="sheet" aria-label="Exemplo de planilha: a coluna Total e a linha de soma acabaram de mudar" data-label="sheetLabel">
       <thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th class="rest">E</th></tr></thead>
       <tbody>
-        <tr class="head"><th>1</th><td>Item</td><td class="n">Qtd.</td><td class="n">Preço</td><td class="n new">Total</td><td class="rest"></td></tr>
-        <tr><th>2</th><td>Café</td><td class="n">4</td><td class="n">18,90</td><td class="n new">75,60</td><td class="rest"></td></tr>
-        <tr><th>3</th><td>Pão</td><td class="n">30</td><td class="n">0,80</td><td class="n new">24,00</td><td class="rest"></td></tr>
-        <tr><th>4</th><td>Leite</td><td class="n">12</td><td class="n">5,40</td><td class="n new">64,80</td><td class="rest"></td></tr>
-        <tr><th>5</th><td>Banana</td><td class="n">6</td><td class="n">7,50</td><td class="n new">45,00</td><td class="rest"></td></tr>
-        <tr class="sum"><th>6</th><td class="new">Soma</td><td class="new"></td><td class="new"></td><td class="n new">209,40</td><td class="rest"></td></tr>
+        <tr class="head"><th>1</th><td data-t="item">Item</td><td class="n" data-t="qty">Qtd.</td><td class="n" data-t="price">Preço</td><td class="n new" data-t="total">Total</td><td class="rest"></td></tr>
+        <tr><th>2</th><td data-t="coffee">Café</td><td class="n">4</td><td class="n">18,90</td><td class="n new">75,60</td><td class="rest"></td></tr>
+        <tr><th>3</th><td data-t="bread">Pão</td><td class="n">30</td><td class="n">0,80</td><td class="n new">24,00</td><td class="rest"></td></tr>
+        <tr><th>4</th><td data-t="milk">Leite</td><td class="n">12</td><td class="n">5,40</td><td class="n new">64,80</td><td class="rest"></td></tr>
+        <tr><th>5</th><td data-t="banana">Banana</td><td class="n">6</td><td class="n">7,50</td><td class="n new">45,00</td><td class="rest"></td></tr>
+        <tr class="sum"><th>6</th><td class="new" data-t="sum">Soma</td><td class="new"></td><td class="new"></td><td class="n new">209,40</td><td class="rest"></td></tr>
         <tr><th>7</th><td></td><td></td><td></td><td></td><td class="rest"></td></tr>
         <tr><th>8</th><td></td><td></td><td></td><td></td><td class="rest"></td></tr>
       </tbody>
     </table>
-    <div class="talk" role="group" aria-label="Exemplo de conversa">
-      <p class="asked">Calcule o total de cada item e some tudo no fim</p>
-      <p>Feito. Tá na célula.</p>
-      <ul><li>Mudou D1:D5 em Compras</li><li>Mudou A6:D6 em Compras</li></ul>
-      <span class="mark">9 células mudaram</span>
+    <div class="talk" role="group" aria-label="Exemplo de conversa" data-label="talkLabel">
+      <p class="asked" data-t="asked">Calcule o total de cada item e some tudo no fim</p>
+      <p data-t="done">Feito. Tá na célula.</p>
+      <ul><li data-t="change1">Mudou D1:D5 em Compras</li><li data-t="change2">Mudou A6:D6 em Compras</li></ul>
+      <span class="mark" data-t="changed">9 células mudaram</span>
     </div>
   </div>
 
-  <h2>O que acontece quando você pede</h2>
+  <h2 data-t="how">O que acontece quando você pede</h2>
   <ol class="steps">
-    <li><span>O Claude lê o pedido e a planilha, e escreve um script.</span></li>
-    <li><span>O app roda o script numa cópia, isolado: sem arquivos, sem rede, sem terminal.</span></li>
-    <li><span>O Claude confere o resultado. Se algo saiu errado, corrige e testa de novo, até 4 vezes.</span></li>
-    <li><span>Deu certo, a sua planilha muda. Não deu, ela fica como estava.</span></li>
+    <li><span data-t="step1">O Claude lê o pedido e a planilha, e escreve um script.</span></li>
+    <li><span data-t="step2">O app roda o script numa cópia, isolado: sem arquivos, sem rede, sem terminal.</span></li>
+    <li><span data-t="step3">O Claude confere o resultado. Se algo saiu errado, corrige e testa de novo, até 4 vezes.</span></li>
+    <li><span data-t="step4">Deu certo, a sua planilha muda. Não deu, ela fica como estava.</span></li>
   </ol>
 
-  <h2>O que dá para fazer</h2>
+  <h2 data-t="what">O que dá para fazer</h2>
   <dl>
-    <dt>Pedir no chat</dt><dd>Fórmulas, formatação, abas novas, ou só uma pergunta sobre os dados.</dd>
-    <dt>Editar à mão</dt><dd>Digitar, colar, limpar e ajustar colunas e linhas.</dd>
-    <dt>Usar tabelas</dt><dd>Ordenar e filtrar pelo cabeçalho. O filtro só esconde: nada é apagado.</dd>
-    <dt>Abrir arquivos</dt><dd>Entra e sai em .xlsx e .csv. Imagens, gráficos, macros e células mescladas não são mantidos.</dd>
-    <dt>Ler PDFs</dt><dd>Até 20 por vez, para criar uma planilha ou preencher a sua, com uma lista do que conferir.</dd>
-    <dt>Buscar na web</dt><dd>Só quando você liga o botão Web. A busca recebe as perguntas, nunca a planilha.</dd>
-    <dt>Desfazer</dt><dd>Sua ou do Claude, toda mudança vai para o histórico, que guarda as últimas 200 versões.</dd>
+    <dt data-t="ask">Pedir no chat</dt><dd data-t="askText">Fórmulas, formatação, abas novas, ou só uma pergunta sobre os dados.</dd>
+    <dt data-t="hand">Editar à mão</dt><dd data-t="handText">Digitar, colar, limpar e ajustar colunas e linhas.</dd>
+    <dt data-t="tables">Usar tabelas</dt><dd data-t="tablesText">Ordenar e filtrar pelo cabeçalho. O filtro só esconde: nada é apagado.</dd>
+    <dt data-t="files">Abrir arquivos</dt><dd data-t="filesText">Entra e sai em .xlsx e .csv. Imagens, gráficos, macros e células mescladas não são mantidos.</dd>
+    <dt data-t="pdfs">Ler PDFs</dt><dd data-t="pdfsText">Até 20 por vez, para criar uma planilha ou preencher a sua, com uma lista do que conferir.</dd>
+    <dt data-t="web">Buscar na web</dt><dd data-t="webText">Só quando você liga o botão Web. A busca recebe as perguntas, nunca a planilha.</dd>
+    <dt data-t="undo">Desfazer</dt><dd data-t="undoText">Sua ou do Claude, toda mudança vai para o histórico, que guarda as últimas 200 versões.</dd>
   </dl>
 
-  <h2 id="instalar">Instalar</h2>
-  <p>Você precisa de git, Node 22 ou mais novo e do <a href="https://claude.com/claude-code">Claude Code</a> instalado. Se faltar o login, o InkCell mostra um botão para entrar com a sua conta. Depois, rode no terminal:</p>
+  <h2 id="instalar" data-t="install">Instalar</h2>
+  <p data-t="needs">Você precisa de git, Node 22 ou mais novo e do <a href="https://claude.com/claude-code">Claude Code</a> instalado. Se faltar o login, o InkCell mostra um botão para entrar com a sua conta. Depois, rode no terminal:</p>
   <pre>curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | sh</pre>
-  <p>No Linux com systemd, o InkCell já sai ligado e volta quando você entra na sua conta. Nos outros casos, o instalador mostra como iniciar. Abra <a href="http://localhost:4680">localhost:4680</a> e faça um pedido.</p>
-  <p>Para atualizar, rode o mesmo comando. Para cuidar do serviço:</p>
+  <p data-t="start">No Linux com systemd, o InkCell já sai ligado e volta quando você entra na sua conta. Nos outros casos, o instalador mostra como iniciar. Abra <a href="http://localhost:4680">localhost:4680</a> e faça um pedido.</p>
+  <p data-t="update">Para atualizar, rode o mesmo comando. Para cuidar do serviço:</p>
   <dl class="mono">
-    <dt><code>systemctl --user status inkcell</code></dt><dd>mostra se está ligado</dd>
-    <dt><code>systemctl --user restart inkcell</code></dt><dd>reinicia</dd>
-    <dt><code>systemctl --user stop inkcell</code></dt><dd>desliga</dd>
+    <dt><code>systemctl --user status inkcell</code></dt><dd data-t="status">mostra se está ligado</dd>
+    <dt><code>systemctl --user restart inkcell</code></dt><dd data-t="restart">reinicia</dd>
+    <dt><code>systemctl --user stop inkcell</code></dt><dd data-t="stop">desliga</dd>
   </dl>
 
-  <h2>Seus dados</h2>
-  <p>As planilhas ficam no seu computador, em <code>~/.local/share/inkcell</code>. O que o Claude precisa ler para atender um pedido, inclusive os PDFs, vai para a Anthropic pela sua conta. O InkCell não usa chave de API.</p>
-  <p>O app só responde ao próprio computador e não tem senha. Se você o abrir para a rede, quem chegar até ele pode ler, mudar e apagar suas planilhas.</p>
+  <h2 data-t="data">Seus dados</h2>
+  <p data-t="data1">As planilhas ficam no seu computador, em <code>~/.local/share/inkcell</code>. O que o Claude precisa ler para atender um pedido, inclusive os PDFs, vai para a Anthropic pela sua conta. O InkCell não usa chave de API.</p>
+  <p data-t="data2">O app só responde ao próprio computador e não tem senha. Se você o abrir para a rede, quem chegar até ele pode ler, mudar e apagar suas planilhas.</p>
 
-  <h2>Usar com um agente de IA</h2>
-  <p>Um agente que roda comandos no mesmo computador também pode criar e editar planilhas. Entregue a ele o <a href="https://github.com/Vowkaz/InkCell/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>
+  <h2 data-t="agent">Usar com um agente de IA</h2>
+  <p data-t="agentText">Um agente que roda comandos no mesmo computador também pode criar e editar planilhas. Entregue a ele o <a href="https://github.com/Vowkaz/InkCell/blob/main/docs/agent.md">manual para agentes</a>, com as rotas e as regras.</p>
 </main>
-<footer>Software livre, sob a <a href="https://github.com/Vowkaz/InkCell/blob/main/LICENSE">GPL-3.0</a>.</footer>
+<footer data-t="license">Software livre, sob a <a href="https://github.com/Vowkaz/InkCell/blob/main/LICENSE">GPL-3.0</a>.</footer>
+<script src="texts.js"></script>
+<script>
+// Portuguese is what is already on the page. The other languages come from texts.js.
+const all = (attr) => [...document.querySelectorAll(`[${attr}]`)]
+const meta = document.querySelector('meta[name=description]')
+const numbers = [...document.querySelectorAll('.sheet .n')].filter(x => /\d,\d/.test(x.textContent)).map(x => [x, x.textContent])
+const pt = { name: 'Português', locale: 'pt-BR', language: 'Idioma', point: ',',
+  theme: { auto: 'Tema: auto', light: 'Tema: claro', dark: 'Tema: escuro' },
+  themeHint: 'Alterna entre automático, claro e escuro. No automático, eu copio o seu aparelho na cara dura.',
+  title: document.title, description: meta.content,
+}
+for (const x of all('data-t')) pt[x.dataset.t] = x.innerHTML
+for (const x of all('data-label')) pt[x.dataset.label] = x.getAttribute('aria-label')
+const { en, ...others } = pageTexts, texts = { en, pt, ...others }
+
+const root = document.documentElement, order = ['auto', 'light', 'dark']
+const button = document.querySelector('.theme')
+const pictures = [...document.querySelectorAll('source')].filter(x => x.media.includes('dark')).map(x => [x, x.media])
+let theme = order.includes(root.dataset.theme) ? root.dataset.theme : 'auto'
+/** The colours follow data-theme. The picture only knows the device, so a choice rewrites its condition. */
+function paint() {
+  root.dataset.theme = theme
+  for (const [x, media] of pictures) x.media = theme === 'auto' ? media : theme === 'light' ? 'not all' : media.replace('(prefers-color-scheme: dark)', '(min-width: 0)')
+  button.textContent = texts[select.value].theme[theme]
+}
+
+const select = document.querySelector('.lang select')
+function show(lang) {
+  const t = texts[lang]
+  root.lang = t.locale
+  document.title = t.title
+  meta.content = t.description
+  for (const x of all('data-t')) x.innerHTML = t[x.dataset.t]
+  for (const x of all('data-label')) x.setAttribute('aria-label', t[x.dataset.label])
+  for (const [x, text] of numbers) x.textContent = text.replace(',', t.point)
+  select.value = lang
+  select.setAttribute('aria-label', `${t.language} / Language`)
+  button.title = t.themeHint
+  paint()
+}
+for (const [code, t] of Object.entries(texts)) {
+  const option = new Option(t.name, code)
+  option.lang = code
+  select.add(option)
+}
+let saved = null
+try { saved = localStorage.getItem('inkcell-lang') } catch { /* only a convenience */ }
+// As in the app: the choice, or the first language of the browser that there is a text for.
+show([saved, ...navigator.languages].map(l => l?.slice(0, 2)).find(l => l && Object.hasOwn(texts, l)) ?? 'en')
+select.parentElement.hidden = button.hidden = false
+button.addEventListener('click', () => {
+  theme = order[(order.indexOf(theme) + 1) % order.length]
+  paint()
+  try { localStorage.setItem('inkcell-theme', theme) } catch { /* only a convenience */ }
+})
+select.addEventListener('change', () => { show(select.value); try { localStorage.setItem('inkcell-lang', select.value) } catch { /* only a convenience */ } })
+</script>
 </body>
 </html>
