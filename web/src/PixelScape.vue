@@ -1,29 +1,25 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, useTemplateRef } from 'vue'
-import { H, paint } from './scape.ts'
+import { onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { H, paint, sky } from './scape.ts'
 
 /** Decoration only: the page's heading and text say everything it means. */
-const PIXEL = 3
+const small = matchMedia('(max-width: 600px)')
+const pixel = ref(small.matches ? 2 : 3)
+const resize = () => { pixel.value = small.matches ? 2 : 3 }
 const FPS = 12
 const canvas = useTemplateRef('canvas')
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-const dark = matchMedia('(prefers-color-scheme: dark)')
 let image: ImageData | undefined
 let request = 0
 let drawn = -1
-let sun = .6
-let aim: number | null = null
 
 function draw(seconds: number) {
   const el = canvas.value
   const g = el?.getContext('2d')
   if (!el || !g || !el.clientWidth) return
-  const width = Math.max(100, Math.round(el.clientWidth / PIXEL))
+  const width = Math.max(100, Math.round(el.clientWidth / pixel.value))
   if (!image || image.width !== width) { el.width = width; el.height = H; image = g.createImageData(width, H) }
-  // Without a pointer the sun drifts by itself, clear of the name.
-  const goal = aim ?? (still.matches ? .6 : .74 - .16 * Math.cos(seconds * .06))
-  sun = still.matches ? goal : sun + (goal - sun) * .16
-  paint(image.data, { width, seconds, sun, night: dark.matches })
+  paint(image.data, { width, seconds, ...sky(new Date()) })
   g.putImageData(image, 0, 0)
 }
 function tick(now: number) {
@@ -36,21 +32,18 @@ function play() {
   if (still.matches) draw(0)
   else request = requestAnimationFrame(tick)
 }
-function move(e: PointerEvent) {
-  const box = canvas.value!.getBoundingClientRect()
-  aim = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
-  if (still.matches) draw(0)
-}
-const leave = () => { aim = null }
 let sizes: ResizeObserver
+let clock: ReturnType<typeof setInterval>
 onMounted(() => {
   play()
   sizes = new ResizeObserver(() => { if (still.matches) draw(0) })
   sizes.observe(canvas.value!)
+  // Without the animation, the picture still has to keep up with the time.
+  clock = setInterval(() => { if (still.matches) draw(0) }, 60_000)
   still.addEventListener('change', play)
-  dark.addEventListener('change', play)
+  small.addEventListener('change', resize)
 })
-onUnmounted(() => { cancelAnimationFrame(request); sizes.disconnect(); still.removeEventListener('change', play); dark.removeEventListener('change', play) })
+onUnmounted(() => { cancelAnimationFrame(request); clearInterval(clock); sizes.disconnect(); still.removeEventListener('change', play); small.removeEventListener('change', resize) })
 </script>
 
-<template><canvas ref="canvas" class="scape" aria-hidden="true" :style="{ height: `${H * PIXEL}px` }" @pointermove="move" @pointerleave="leave" /></template>
+<template><canvas ref="canvas" class="scape" aria-hidden="true" :style="{ height: `${H * pixel}px` }" /></template>

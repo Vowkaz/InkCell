@@ -22,21 +22,34 @@ Entre a planilha e a conversa há uma linha perfurada, como a de um talão. Ela 
 
 ## Tipografia
 
-Uma só família, a Archivo, desenhada para impressos e telas. Números usam algarismos tabulares em qualquer lugar onde possam ser comparados. Nada fica abaixo de 13px. Rótulos em caixa normal, nunca só em maiúsculas.
+A interface inteira usa a monoespaçada (`font-mono`). Só o conteúdo das células usa a Archivo, que é mais estreita e deixa os números fáceis de comparar. Números usam algarismos tabulares em qualquer lugar onde possam ser comparados. Nada fica abaixo de 13px. Rótulos em caixa normal, nunca só em maiúsculas.
 
 ## Forma e espaço
 
-- Papel tem canto reto: células, vias e painéis usam `radius-0`.
-- Controles usam `radius-1`; o que flutua usa `radius-2` e `shadow-float`. Nada mais tem sombra.
+- Tudo tem canto reto. O que flutua tem borda `ink` e a sombra dura `shadow-float`. Nada mais tem sombra.
+- Uma coluna cresce para mostrar o número inteiro, porque um número cortado parece outro. Isso é só na tela: a largura salva não muda.
+- Até 860px, aparece a planilha ou a conversa, uma por vez, e a coluna A fica fixa. Controles têm 44px de altura e campos, 16px de letra.
 - A planilha é densa (linhas de 28px). A conversa é folgada (`space-6` entre pedidos).
 
 ## Arte em pixels
 
 A arte aparece onde a pessoa chega ou espera, nunca sobre os dados. Tudo parte da mesma ideia: células que viram colunas.
 
-- **Paisagem** (tela inicial): pixels de 3px, seis cores chapadas e tons simulados por pontos (dithering de Bayer). As montanhas são colunas de gráfico, e o sol segue o mouse. No tema escuro, anoitece.
+- **Paisagem** (tela inicial): pixels de 3px, seis cores chapadas e tons simulados por pontos (dithering de Bayer). É uma cidade à beira de um lago, e as janelas são células: discretas de dia, acesas aos poucos à noite. O céu segue o horário local, em qualquer tema: o sol cruza das 6h às 18h e a lua, das 18h às 6h.
 - **Planilha 3D em ASCII** (etapas do Claude): caracteres densos fazem a sombra. O amarelo marca o que está sendo conferido.
 - **Desenhos pequenos**: a folha que espera um pedido, o símbolo do app, o visto e o xis.
+
+## Interface em ASCII
+
+Tudo em volta dos dados parece texto num terminal. As células ficam limpas.
+
+- **Colchetes** `[ ]`: um botão, uma aba selecionada ou a seleção que vai com o pedido. Sob o mouse, o botão inverte as cores.
+- **Título com traços** `-- Chat -----` (`rule`): começo de um painel, de uma lista ou de um diálogo.
+- **Caixa** `+- - -+` (`box`): onde a pessoa escreve.
+- **`>`**: o que a pessoa pediu ou pode abrir. **`├─ └─`**: o que saiu do pedido. **`[+] [-]`**: abre e fecha.
+- **Barra** `[####....]`: a etapa do pedido, ao lado da frase que diz qual é. Mostra etapas, não porcentagem.
+
+Os sinais vêm do CSS com texto alternativo vazio, para o leitor de tela não os ler.
 
 A arte é decoração: o que ela quer dizer está sempre escrito ao lado. Não use fonte de pixels em textos, botões ou células.
 
@@ -55,4 +68,4 @@ A interface é em inglês; o Claude responde na língua de quem pede.
 
 ## Iconografia e logotipo
 
-Não há logotipo: o nome aparece em Archivo, no estilo `title`. Os controles usam palavras. Um ícone só entra onde a palavra não cabe, e sempre com nome acessível.
+Não há logotipo: o nome aparece em pixels, na paisagem. Os controles usam palavras. Um ícone só entra onde a palavra não cabe, e sempre com nome acessível.

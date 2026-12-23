@@ -8,24 +8,39 @@ import { api } from './api.ts'
 const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean }>()
 const emit = defineEmits<{ select: [Rect]; error: [string] }>()
 
-const ROW = 28, HEAD = 56, WIDTH = 110, CR = 100, CC = 40
+const ROW = 28, WIDTH = 110, WIDEST = 260, CR = 100, CC = 40
 const scroller = useTemplateRef('scroller')
 const editor = useTemplateRef<HTMLInputElement[]>('editor')
 const view = reactive({ top: 0, left: 0, w: 1200, h: 800 })
 const anchor = reactive({ r: 0, c: 0 })
 const focus = reactive({ r: 0, c: 0 })
 const editing = ref<{ r: number; c: number; text: string } | null>(null)
-const chunks = reactive(new Map<string, { version: number; cells: CellView[][] }>())
+const chunks = reactive(new Map<string, { version: number; cells: CellView[][]; needs: number[] }>())
 const loading = new Set<string>()
 
 const rows = computed(() => Math.max(100, props.tab.rows + 30))
 const cols = computed(() => Math.max(26, props.tab.cols + 5))
-/** Left edge of every column, plus the total width. */
-const lefts = computed(() => {
-  const out = [HEAD]
-  for (let c = 0; c < cols.value; c++) out.push(out[c] + (props.tab.widths[c] ?? WIDTH))
+/** On a narrow screen the first column stays in place while the others scroll, because it usually has the names. */
+const small = matchMedia('(max-width: 860px)')
+const pinned = ref(small.matches)
+const HEAD = computed(() => (pinned.value ? 40 : 56))
+/** The room each column needs so that no number is cut. A cut number reads as another number. */
+const needs = computed(() => {
+  const out: number[] = []
+  for (const [key, { needs }] of chunks) { const from = Number(key.split(':')[1]) * CC; needs.forEach((w, i) => { out[from + i] = Math.max(out[from + i] ?? 0, w) }) }
   return out
 })
+/** Left edge of every column, plus the total width. */
+const lefts = computed(() => {
+  const out = [HEAD.value]
+  for (let c = 0; c < cols.value; c++) {
+    const w = Math.max(props.tab.widths[c] ?? WIDTH, needs.value[c] ?? 0)
+    out.push(out[c] + (pinned.value && c === 0 ? Math.min(w, Math.max(96, Math.round(view.w * .38))) : w))
+  }
+  return out
+})
+/** Where the scrolling part starts. */
+const edge = computed(() => (pinned.value ? lefts.value[1] : HEAD.value))
 const width = (c: number) => lefts.value[c + 1] - lefts.value[c]
 const total = computed(() => lefts.value[cols.value])
 const shownRows = computed(() => {
@@ -35,7 +50,7 @@ const shownRows = computed(() => {
 })
 const shownCols = computed(() => {
   const out: number[] = []
-  for (let c = 0; c < cols.value; c++) if (lefts.value[c + 1] > view.left && lefts.value[c] < view.left + view.w) out.push(c)
+  for (let c = 0; c < cols.value; c++) if ((pinned.value && c === 0) || lefts.value[c + 1] > view.left && lefts.value[c] < view.left + view.w) out.push(c)
   return out
 })
 const sel = computed<Rect>(() => ({ r1: Math.min(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), r2: Math.max(anchor.r, focus.r), c2: Math.max(anchor.c, focus.c) }))
@@ -48,13 +63,27 @@ function cell(r: number, c: number): CellView {
 }
 
 const query = (x: Rect) => `/books/${props.book}/cells?${new URLSearchParams({ tab: props.tab.name, r1: `${x.r1}`, c1: `${x.c1}`, r2: `${x.r2}`, c2: `${x.c2}` })}`
+const pen = document.createElement('canvas').getContext('2d')!
+const font = document.fonts.load('700 14px "Archivo Variable"').catch(() => [])
+function measureNumbers(cells: CellView[][]): number[] {
+  const out: number[] = []
+  const family = getComputedStyle(document.body).fontFamily
+  for (const row of cells) row.forEach((v, c) => {
+    if (typeof v.v !== 'number') return
+    pen.font = `${v.s?.bold ? 700 : 400} 14px ${family}`
+    // The cells use tabular digits, which are all as wide as a zero.
+    out[c] = Math.min(WIDEST, Math.max(out[c] ?? 0, Math.ceil(pen.measureText(display(v, lang).replace(/\d/g, '0')).width) + 20))
+  })
+  return out
+}
 async function fetchChunk(key: string, a: number, b: number) {
   const tab = props.tab.name
   loading.add(key)
   let ok = true
   try {
     const got = await api<{ version: number; cells: CellView[][] }>('GET', query({ r1: a * CR, c1: b * CC, r2: Math.min(a * CR + CR, props.tab.rows) - 1, c2: Math.min(b * CC + CC, props.tab.cols) - 1 }))
-    if (tab === props.tab.name) chunks.set(key, got)
+    await font
+    if (tab === props.tab.name) chunks.set(key, { ...got, needs: measureNumbers(got.cells) })
   } catch (e) {
     // The tab can be renamed or shrink while Claude works; the next version brings the right one.
     ok = false
@@ -84,10 +113,12 @@ const changed = (r: number, c: number) => here.value.some(x => r >= x.r1 && r <=
 const inside = (r: number, c: number) => { const x = sel.value; return r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2 }
 const single = computed(() => sel.value.r1 === sel.value.r2 && sel.value.c1 === sel.value.c2)
 
+const pin = (c: number) => pinned.value && c === 0
+const place = (c: number): Record<string, string> => ({ width: `${width(c)}px`, ...(!pin(c) && { left: `${lefts.value[c]}px` }) })
 function look(r: number, c: number) {
   const v = cell(r, c), s = v.s ?? {}
   const mark = changed(r, c), pickd = inside(r, c) && !single.value
-  const style: Record<string, string> = { left: `${lefts.value[c]}px`, width: `${width(c)}px` }
+  const style: Record<string, string> = place(c)
   if (s.bold) style.fontWeight = '700'
   if (s.italic) style.fontStyle = 'italic'
   if (s.align) style.textAlign = s.align
@@ -96,12 +127,12 @@ function look(r: number, c: number) {
     // A dark text colour chosen for white paper would vanish on the dark sheet, and the reverse.
     else if (s.color && !v.e && (dark.value ? light(s.color) > 90 : light(s.color) < 200)) style.color = s.color
   }
-  return { style, class: { num: typeof v.v === 'number' && !s.align, err: v.e, changed: mark, in: pickd, active: r === anchor.r && c === anchor.c } }
+  return { style, class: { pin: pin(c), num: typeof v.v === 'number' && !s.align, err: v.e, changed: mark, in: pickd, active: r === anchor.r && c === anchor.c } }
 }
 /** Text runs over empty cells to its right, as in other spreadsheets. Returns the room it has, or 0 if it needs none. */
 function spill(r: number, c: number): number {
   const v = cell(r, c)
-  if (typeof v.v !== 'string' || v.v.length < 8 || (v.s?.align && v.s.align !== 'left')) return 0
+  if ((pin(c) && view.left > 0) || typeof v.v !== 'string' || v.v.length < 8 || (v.s?.align && v.s.align !== 'left')) return 0
   let end = c + 1
   while (end < cols.value && end < c + 12 && cell(r, end).v === null) end++
   return end > c + 1 ? lefts.value[end] - lefts.value[c] : 0
@@ -119,7 +150,8 @@ function reveal(r: number, c: number) {
   const y = r * ROW, x = lefts.value[c]
   if (y < el.scrollTop) el.scrollTop = y
   else if (y + ROW * 2 > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW * 2 - el.clientHeight
-  if (x - HEAD < el.scrollLeft) el.scrollLeft = x - HEAD
+  if (pin(c)) return
+  if (x - edge.value < el.scrollLeft) el.scrollLeft = x - edge.value
   else if (lefts.value[c + 1] > el.scrollLeft + el.clientWidth) el.scrollLeft = lefts.value[c + 1] - el.clientWidth
 }
 
@@ -154,6 +186,8 @@ async function save(move = 0) {
   }
   if (move) { pick(e.r + move, e.c); reveal(focus.r, focus.c) }
 }
+/** The formula bar opens the active cell, which may be out of view. */
+function editActive() { reveal(anchor.r, anchor.c); measure(); void edit(anchor.r, anchor.c) }
 function cancel() { editing.value = null; scroller.value?.focus({ preventScroll: true }) }
 
 async function copy() {
@@ -183,6 +217,7 @@ function key(e: KeyboardEvent) {
 
 const measure = () => { const el = scroller.value!; view.top = el.scrollTop; view.left = el.scrollLeft; view.w = el.clientWidth; view.h = el.clientHeight }
 const scheme = matchMedia('(prefers-color-scheme: dark)')
+const onSmall = () => { pinned.value = small.matches }
 const onScheme = () => { dark.value = scheme.matches }
 let sizes: ResizeObserver
 onMounted(() => {
@@ -190,25 +225,26 @@ onMounted(() => {
   sizes.observe(scroller.value!)
   addEventListener('pointerup', up)
   scheme.addEventListener('change', onScheme)
+  small.addEventListener('change', onSmall)
 })
-onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); scheme.removeEventListener('change', onScheme) })
+onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); scheme.removeEventListener('change', onScheme); small.removeEventListener('change', onSmall) })
 
 async function show(x: Rect) { await nextTick(); pick(x.r1, x.c1); reveal(x.r1, x.c1) }
 defineExpose({ show })
 </script>
 
 <template>
-  <div class="formula"><b>{{ rectName(sel) }}</b><span>{{ editable(cell(anchor.r, anchor.c)) }}</span></div>
+  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" :aria-label="`Edit ${cellName(anchor.r, anchor.c)}`" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button></div>
   <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
-    <div class="canvas" :style="{ width: `${total}px`, height: `${(rows + 1) * ROW}px` }">
+    <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${(rows + 1) * ROW}px` }">
       <div class="heads" role="row">
         <div class="corner" />
-        <div v-for="c in shownCols" :key="c" class="colhead" role="columnheader" :class="{ on: c >= sel.c1 && c <= sel.c2 }" :style="{ left: `${lefts[c]}px`, width: `${width(c)}px` }" @click="pickCol(c, $event.shiftKey)">{{ colName(c) }}</div>
+        <div v-for="c in shownCols" :key="c" class="colhead" role="columnheader" :class="{ on: c >= sel.c1 && c <= sel.c2, pin: pin(c) }" :style="place(c)" @click="pickCol(c, $event.shiftKey)">{{ colName(c) }}</div>
       </div>
       <div v-for="r in shownRows" :key="r" class="line" role="row" :aria-rowindex="r + 1" :style="{ top: `${(r + 1) * ROW}px`, width: `${total}px` }">
         <div class="rowhead" role="rowheader" :class="{ on: r >= sel.r1 && r <= sel.r2 }" @click="pickRow(r, $event.shiftKey)">{{ r + 1 }}</div>
         <template v-for="c in shownCols" :key="c">
-          <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" class="celledit" :aria-label="`Edit ${cellName(r, c)}`" :style="{ left: `${lefts[c]}px`, width: `${Math.max(width(c), 220)}px` }"
+          <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" :class="['celledit', { pin: pin(c) }]" :aria-label="`Edit ${cellName(r, c)}`" :style="{ ...place(c), width: `${Math.max(width(c), 220)}px` }"
             @keydown.enter.prevent.stop="save(1)" @keydown.esc.stop="cancel" @keydown.tab.prevent="save()" @blur="save()">
           <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template></div>
         </template>

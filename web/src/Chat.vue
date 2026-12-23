@@ -7,7 +7,7 @@ import { countCells } from './changes.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
 
-const props = defineProps<{ state: BookState; selection: string; pending: boolean }>()
+const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
 const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean]; stop: []; show: [Revision]; revert: [number] }>()
 
 const text = defineModel<string>('text', { required: true })
@@ -36,6 +36,9 @@ const turns = computed(() => {
 const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
 const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
 
+/** Steps done out of the ones a request goes through. A correction writes and runs again. */
+const bars = { writing: 2, running: 4, checking: 6, fixing: 2 }
+const bar = (n: number) => `[${'#'.repeat(n)}${'.'.repeat(8 - n)}]`
 const phases = { writing: 'Writing the script', running: 'Running it on a copy', checking: 'Checking the result', fixing: 'Correcting the script' }
 const examples = ['Create a monthly budget with income, expenses and a balance', 'Add a total row at the bottom and format it in bold', 'Find rows that look duplicated and mark them in a new column']
 const box = useTemplateRef('box')
@@ -58,13 +61,14 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
 
 <template>
   <aside class="chat" aria-label="Conversation with Claude">
+    <h2 class="rule">Chat</h2>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
       <LoginNotice />
       <section v-for="t in turns" :key="t.key" class="request">
         <p v-if="t.asked" class="asked">{{ t.asked.text }}</p>
         <div v-if="isLive(t)" class="working">
           <AsciiScene :scene="scenes[state.turn!.phase]" :size="5" />
-          <span role="status">{{ phases[state.turn!.phase] }}</span>
+          <p><span class="bar" aria-hidden="true">{{ bar(bars[state.turn!.phase]) }}</span> <span role="status">{{ phases[state.turn!.phase] }}</span></p>
         </div>
         <template v-else-if="t.answer">
           <p class="answer" :class="{ failed: t.answer.status === 'error' }"><PixelSprite v-if="t.revision" name="check" :size="2" /><PixelSprite v-else-if="t.answer.status === 'error'" name="cross" :size="2" />{{ t.answer.text }}</p>
@@ -83,9 +87,9 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
       </div>
     </div>
     <div class="foot">
-      <form class="composer" @submit.prevent="send">
-        <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="`Selection ${selection} goes with the request. Remove it`" title="Leave the selection out" @click="withSelection = false">{{ selection }} <span aria-hidden="true">×</span></button>
-        <textarea ref="box" v-model="text" aria-label="Request" placeholder="Ask for a change, or ask about the data" @keydown.enter="enter" />
+      <form class="composer box" @submit.prevent="send">
+        <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="`Selection ${selection} goes with the request. Remove it`" title="Leave the selection out" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
+        <div class="ask"><textarea ref="box" v-model="text" aria-label="Request" placeholder="Ask for a change, or ask about the data" @keydown.enter="enter" /></div>
         <div class="row">
           <select v-model="model" class="pick" aria-label="Model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
           <button v-if="state.turn" type="button" class="btn" @click="emit('stop')">Stop</button>

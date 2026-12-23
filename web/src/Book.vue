@@ -16,6 +16,9 @@ const draft = ref('')
 const pending = ref(false)
 const error = ref('')
 const lost = ref(false)
+/** On a narrow screen only one of the two shows at a time. */
+const pane = ref<'sheet' | 'chat'>('sheet')
+const news = ref(false)
 const grid = useTemplateRef('grid')
 const history = useTemplateRef('history')
 
@@ -26,6 +29,8 @@ const changes = computed(() => (state.value?.turn ? [] : state.value?.revisions.
 const versions = computed(() => [...(state.value?.revisions ?? [])].reverse())
 
 watch(() => last.value?.id, () => { marked.value = last.value?.kind === 'claude' ? last.value.id : null })
+watch(() => !!state.value?.turn, (on, was) => { news.value = was && !on && pane.value === 'sheet' })
+watch(pane, () => { news.value = false })
 watch(() => state.value?.name, n => { if (n) document.title = `${n} - Sheets` })
 
 let source: EventSource
@@ -69,6 +74,7 @@ async function show(r: Revision) {
   const x = r.changes.find(c => c.tab === tab.value?.name) ?? r.changes.find(c => state.value!.tabs.some(t => t.name === c.tab))
   if (!x) return
   openTab(x.tab)
+  pane.value = 'sheet'
   await nextTick()
   await grid.value?.show(x)
 }
@@ -79,19 +85,20 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
 </script>
 
 <template>
-  <div v-if="state && tab" class="shell">
+  <div v-if="state && tab" class="shell" :data-pane="pane">
     <header class="topbar">
-      <a class="btn quiet" href="#"><PixelSprite name="mark" :size="2" /> Workbooks</a>
+      <a class="btn quiet plain" href="#"><PixelSprite name="mark" :size="2" /> <span class="wide">Workbooks</span></a>
       <h1 class="sr">{{ state.name }}</h1>
       <input class="name" :value="state.name" aria-label="Workbook name" maxlength="120" @change="rename" @keydown.enter="($event.target as HTMLInputElement).blur()">
       <div class="end">
         <button class="btn quiet" :disabled="!canUndo" @click="revert(last!.id)">{{ last?.kind === 'undo' ? 'Redo' : 'Undo' }}</button>
-        <button class="btn quiet" @click="history!.showModal()">History</button>
+        <button class="btn quiet wide" @click="history!.showModal()">History</button>
         <details class="menu">
-          <summary class="btn">Export</summary>
+          <summary class="btn"><span class="wide">Export</span><span class="narrow">More</span></summary>
           <div>
-            <a :href="`/api/books/${id}/export?format=xlsx`" @click="closeMenu">Whole workbook as .xlsx</a>
-            <a :href="`/api/books/${id}/export?format=csv&tab=${encodeURIComponent(tab.name)}`" @click="closeMenu">This tab as .csv</a>
+            <button class="narrow" @click="closeMenu($event); history!.showModal()">History</button>
+            <a :href="`/api/books/${id}/export?format=xlsx`" @click="closeMenu">Export workbook as .xlsx</a>
+            <a :href="`/api/books/${id}/export?format=csv&tab=${encodeURIComponent(tab.name)}`" @click="closeMenu">Export this tab as .csv</a>
           </div>
         </details>
       </div>
@@ -102,9 +109,13 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
         <button v-for="t in state.tabs" :key="t.name" class="tab" role="tab" :aria-selected="t.name === tab.name" @click="openTab(t.name)">{{ t.name }}</button>
       </div>
     </main>
-    <Chat v-model:text="draft" :state="state" :selection="`${tab.name} ${rectName(selection)}`" :pending="pending" @send="send" @stop="stop" @show="show" @revert="revert" />
+    <Chat v-model:text="draft" :state="state" :selection="`${tab.name} ${rectName(selection)}`" :pending="pending" :open="pane === 'chat'" @send="send" @stop="stop" @show="show" @revert="revert" />
+    <nav class="switch" aria-label="View">
+      <button class="tab" :aria-current="pane === 'sheet'" @click="pane = 'sheet'">Sheet</button>
+      <button class="tab" :aria-current="pane === 'chat'" @click="pane = 'chat'">Chat<span v-if="state.turn || news" role="status">{{ state.turn ? ': working' : ': Claude finished' }}</span></button>
+    </nav>
     <dialog ref="history" aria-labelledby="history-title">
-      <header><h2 id="history-title">History</h2><button class="btn quiet" @click="history!.close()">Close</button></header>
+      <header><h2 id="history-title" class="rule">History</h2><button class="btn quiet" @click="history!.close()">Close</button></header>
       <ul class="versions">
         <li v-for="(r, i) in versions" :key="r.id">
           <div><strong>{{ r.label }}</strong><small>{{ who[r.kind] }}, {{ when(r.createdAt) }}</small></div>
@@ -113,7 +124,7 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
       </ul>
     </dialog>
   </div>
-  <main v-else class="home"><p>{{ lost ? 'This workbook could not be opened. It may have been deleted, or Sheets is not running.' : 'Opening workbook' }}</p><a class="btn" href="#">Workbooks</a></main>
+  <main v-else class="desk"><p>{{ lost ? 'This workbook could not be opened. It may have been deleted, or Sheets is not running.' : 'Opening workbook' }}</p><a class="btn" href="#">Workbooks</a></main>
   <div v-if="error || (lost && state)" class="toast" role="alert">
     <span>{{ error || 'Connection to Sheets was lost. Trying again.' }}</span>
     <button v-if="error" class="btn quiet" @click="error = ''">Dismiss</button>

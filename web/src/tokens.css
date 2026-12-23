@@ -14,7 +14,7 @@
   --rule: #d5d8e6;
   --edge: #7a7d98;
   --alert: #b3202c;
-  --shadow-float: 0 6px 24px rgba(25,26,44,0.18);
+  --shadow-float: 6px 6px 0 rgba(25,26,44,0.22);
   --space-1: 6px;
   --space-2: 12px;
   --space-3: 16px;
@@ -22,9 +22,10 @@
   --space-6: 24px;
   --space-10: 40px;
   --radius-0: 0px;
-  --radius-1: 4px;
-  --radius-2: 8px;
+  --radius-1: 0px;
+  --radius-2: 0px;
   --font-sans: "Archivo Variable", Archivo, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "IBM Plex Mono", "Adwaita Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
 :root {
@@ -42,6 +43,6 @@
   --rule: #33364a;
   --edge: #7f83a0;
   --alert: #ff9c9c;
-  --shadow-float: 0 6px 24px rgba(0,0,0,0.6);
+  --shadow-float: 6px 6px 0 rgba(0,0,0,0.6);
 }
 }

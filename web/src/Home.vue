@@ -44,26 +44,30 @@ onMounted(() => { document.title = 'Sheets'; void load() })
   <main class="home" :class="{ dropping }" @dragover.prevent="dropping = true" @dragleave.self="dropping = false" @drop.prevent="drop">
     <h1 class="sr">Sheets</h1>
     <PixelScape />
-    <div class="intro">
-      <p>Ask for the change. See exactly what changed.</p>
-      <div class="actions">
-        <button class="btn primary" :disabled="busy" @click="create">New workbook</button>
-        <button class="btn" :disabled="busy" @click="picker!.click()">Open .xlsx or .csv</button>
-        <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
+    <div class="desk">
+      <div class="intro">
+        <p>Ask for the change. See exactly what changed.</p>
+        <div class="actions">
+          <button class="btn primary" :disabled="busy" @click="create">New workbook</button>
+          <button class="btn" :disabled="busy" @click="picker!.click()">Open .xlsx or .csv</button>
+          <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
+        </div>
       </div>
+      <LoginNotice />
+      <p v-if="error" class="notice" role="alert">{{ error }}</p>
+      <h2 v-if="books" class="rule">Workbooks</h2>
+      <ul v-if="books?.length" class="booklist">
+        <li v-for="b in books" :key="b.id">
+          <a :href="`#book-${b.id}`">{{ b.name }}</a>
+          <span class="dots" aria-hidden="true">{{ '.'.repeat(200) }}</span>
+          <time>{{ new Date(b.updatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
+          <button class="btn quiet" :aria-label="`Delete ${b.name}`" @click="askDelete(b)">Delete</button>
+        </li>
+      </ul>
+      <p v-else-if="books">No workbooks yet. Start a new one, or drop a spreadsheet file here.</p>
     </div>
-    <LoginNotice />
-    <p v-if="error" class="notice" role="alert">{{ error }}</p>
-    <ul v-if="books?.length" class="booklist">
-      <li v-for="b in books" :key="b.id">
-        <a :href="`#book-${b.id}`">{{ b.name }}</a>
-        <time>{{ new Date(b.updatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}</time>
-        <button class="btn quiet" :aria-label="`Delete ${b.name}`" @click="askDelete(b)">Delete</button>
-      </li>
-    </ul>
-    <p v-else-if="books">No workbooks yet. Start a new one, or drop a spreadsheet file here.</p>
     <dialog ref="confirm" aria-labelledby="del-title">
-      <header><h2 id="del-title">Delete workbook</h2></header>
+      <header><h2 id="del-title" class="rule">Delete workbook</h2></header>
       <div class="body">
         <p>“{{ doomed?.name }}”, its history and its conversation will be deleted. This cannot be undone.</p>
         <div class="choices"><button class="btn" @click="confirm!.close()">Keep</button><button class="btn danger" @click="remove">Delete workbook</button></div>

@@ -26,9 +26,23 @@ Open http://localhost:4680.
 
 ## Your data
 
-Workbooks are stored in `~/.local/share/sheets`, outside this folder. The server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. Claude Code also keeps its own local record of the conversations.
+Workbooks are stored in `~/.local/share/sheets`, outside this folder. By default the server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. Claude Code also keeps its own local record of the conversations.
 
 `PORT` and `SHEETS_DATA` change the port and the data folder.
+
+## Use it from your phone
+
+The app fits a phone screen, but the server is closed to the network until you open it:
+
+```sh
+SHEETS_HOST=0.0.0.0 SHEETS_ALLOWED_HOSTS=192.168.0.10 npm run dev
+```
+
+`SHEETS_ALLOWED_HOSTS` lists the names or addresses you will type in the phone's browser, separated by commas. Here, that is this computer's address on your network.
+
+**There is no sign-in, and the connection is not encrypted.** Anyone who reaches the port can read, change and delete your workbooks, and use your Claude plan. Blocking other people, with a firewall, a VPN or a proxy with a password, is up to you.
+
+On Android you can also use a USB cable and leave the server closed: run `adb reverse tcp:4680 tcp:4680` and open http://localhost:4680 on the phone.
 
 ## Development
 

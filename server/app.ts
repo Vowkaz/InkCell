@@ -22,7 +22,8 @@ const AskBody = z.object({
   selection: z.object({ tab: z.string(), range: RectShape }).optional(),
 })
 
-export async function buildApp(dataDir: string): Promise<{ app: FastifyInstance; books: Books }> {
+/** `allowed` are the other names or addresses this server may be reached by, without the port. */
+export async function buildApp(dataDir: string, allowed: string[] = []): Promise<{ app: FastifyInstance; books: Books }> {
   const cwd = join(resolve(dataDir), 'claude')
   mkdirSync(cwd, { recursive: true })
   const store = new Store(join(resolve(dataDir), 'sheets.db'))
@@ -31,10 +32,12 @@ export async function buildApp(dataDir: string): Promise<{ app: FastifyInstance;
   app.addHook('preClose', async () => { await books.shutdown() })
   app.addHook('onClose', async () => { store.close() })
 
-  // Only this computer, and only this app's own page: blocks other websites from reaching it.
+  // Only the expected addresses, and only this app's own page: blocks other websites from reaching it.
+  // A firewall does not replace this, because those requests come from the person's own browser.
   app.addHook('onRequest', async (req, reply) => {
-    const origin = req.headers.origin
-    if (!LOCAL.test(req.headers.host ?? '') || (origin && origin !== `http://${req.headers.host}`)) return reply.code(403).send({ error: 'Not allowed.' })
+    const { origin, host = '' } = req.headers
+    const known = LOCAL.test(host) || allowed.includes(host.replace(/:\d+$/, '').toLowerCase())
+    if (!known || (origin && origin !== `http://${host}` && origin !== `https://${host}`)) return reply.code(403).send({ error: 'Not allowed.' })
   })
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })

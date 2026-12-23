@@ -94,6 +94,13 @@ it('is closed to other sites', async () => {
   expect((await get({ host: 'evil.com' })).statusCode).toBe(403)
   expect((await get({ host: 'localhost:4680', origin: 'https://evil.com' })).statusCode).toBe(403)
   expect((await get({ host: 'localhost:4680', origin: 'http://localhost:4680' })).statusCode).toBe(200)
+  expect((await get({ host: '192.168.0.10:4680' })).statusCode).toBe(403)
+  const open = await buildApp(join(dir, 'open'), ['192.168.0.10'])
+  const ask = async (headers: Record<string, string>) => (await open.app.inject({ url: '/api/books', headers })).statusCode
+  expect(await ask({ host: '192.168.0.10:4680', origin: 'http://192.168.0.10:4680' })).toBe(200)
+  expect(await ask({ host: '192.168.0.10:4680', origin: 'http://evil.com' })).toBe(403)
+  expect(await ask({ host: 'evil.com' })).toBe(403)
+  await open.app.close()
 })
 
 it('says so when Claude Code is missing', async () => {

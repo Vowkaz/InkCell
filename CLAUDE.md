@@ -43,7 +43,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `npx tsx scripts/tokens.ts`: gera `web/src/tokens.css`; rode depois de mudar `tokens.json`
 - `npm run probe`: confere se o `claude` real edita uma planilha. Gasta um pouco do plano.
 
-`PORT` muda a porta, `SHEETS_DATA` a pasta de dados (padrão `~/.local/share/sheets`) e `SHEETS_CLAUDE_BIN` o executável do Claude.
+`PORT` muda a porta, `SHEETS_DATA` a pasta de dados (padrão `~/.local/share/sheets`) e `SHEETS_CLAUDE_BIN` o executável do Claude. `SHEETS_HOST` e `SHEETS_ALLOWED_HOSTS` abrem o servidor para a rede.
 
 ## Onde fica cada coisa
 
@@ -66,7 +66,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
 - **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
-- **Só este computador:** o servidor escuta em `127.0.0.1` e recusa outros `Host` e `Origin`.
+- **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`. `SHEETS_HOST` abre para a rede por escolha de quem instala, que cuida do bloqueio, porque não há login. A checagem de `Host` (`SHEETS_ALLOWED_HOSTS`) e de `Origin` vale sempre: ela barra outros sites abertos no navegador, o que o firewall não faz.
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
 - Um pedido por planilha de cada vez.
 
@@ -74,7 +74,8 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 
 - Leia `design-system/project/README.md` antes de mexer na tela. Use os tokens, nunca cores soltas no CSS.
 - Rosa é só da conversa, amarelo só do que mudou agora, azul-carbono da seleção e das ações.
-- Arte em pixels só na tela inicial, na conversa vazia e nas etapas do Claude: `web/src/scape.ts` (paisagem com dithering) e `web/src/art.ts` (3D em ASCII e desenhos). É código próprio, sem biblioteca; não copie componentes pagos. Precisa parar com `prefers-reduced-motion` e nunca ser a única forma de dizer algo.
+- Arte em pixels só na tela inicial, na conversa vazia e nas etapas do Claude: `web/src/scape.ts` (cidade com dithering) e `web/src/art.ts` (3D em ASCII e desenhos). É código próprio, sem biblioteca; não copie componentes pagos. Precisa parar com `prefers-reduced-motion` e nunca ser a única forma de dizer algo.
+- O app todo tem cara de terminal: fonte monoespaçada, botões entre colchetes, títulos com traços (`rule`) e caixas com `+` (`box`). Só o conteúdo das células fica na Archivo, sem enfeite.
 - Textos da interface em inglês. O Claude responde no idioma da pessoa.
 - Confira nos temas claro e escuro e em tela estreita.
 - `web/src/tokens.css` é gerado: não edite à mão.

@@ -1,43 +1,64 @@
 /* Screens and pieces that only the app uses. */
-.home { max-width: 1040px; margin: 0 auto; padding: var(--space-10) var(--space-4); }
+.home { min-height: 100dvh; }
+.desk { max-width: 1040px; margin: 0 auto; padding: 0 var(--space-4) var(--space-10); }
 .scape { display: block; width: 100%; image-rendering: pixelated; }
-.intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-4) 0 var(--space-6); }
-.intro p { margin: 0; color: var(--ink-soft); }
-.home > p { margin: 0 0 var(--space-6); color: var(--ink-soft); }
+.intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-6) 0; }
+.intro p { margin: 0; color: var(--ink); }
+.intro p::before { content: '> ' / ''; color: var(--carbon); font-weight: 700; }
+.intro p::after { content: '█' / ''; margin-left: 2px; color: var(--carbon); }
+@media (prefers-reduced-motion: no-preference) { .intro p::after { animation: cursor 1.2s steps(1) infinite; } @keyframes cursor { 50% { opacity: 0; } } }
+.desk > p { margin: 0 0 var(--space-6); color: var(--ink-soft); }
 .home .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .home.dropping { outline: 2px dashed var(--carbon); outline-offset: -8px; }
-.booklist { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
-.booklist li { display: flex; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--rule); }
-.booklist a { flex: 1; min-width: 0; padding: var(--space-3) 0; color: var(--ink); font-weight: 550; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.booklist a:hover { color: var(--carbon); text-decoration: underline; }
-.booklist time { color: var(--ink-soft); font: 450 13px/18px var(--font-sans); white-space: nowrap; }
+.booklist { margin: 0; padding: 0; list-style: none; }
+.booklist li { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1); }
+.booklist .dots { flex: 1; width: 0; overflow: hidden; color: var(--edge); font-size: 13px; white-space: nowrap; }
+.desk > .rule { margin: var(--space-6) 0 var(--space-1); }
+.booklist li:hover { background: var(--frame); }
+/* The link covers the row, and Delete stays above it. */
+.booklist a::after { content: ''; position: absolute; inset: 0; }
+.booklist a:focus-visible { outline: none; }
+.booklist a:focus-visible::after { outline: 2px solid var(--carbon); outline-offset: -2px; }
+.booklist .btn { position: relative; color: var(--ink-soft); }
+.booklist a::before { content: '> ' / ''; color: var(--carbon); }
+.booklist a { min-width: 0; padding: var(--space-3) 0; color: var(--ink); font-weight: 550; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.booklist time { color: var(--ink-soft); font: 450 13px/18px var(--font-mono); white-space: nowrap; }
 
+.notice::before { content: '! ' / ''; font-weight: 700; }
 .notice { margin: 0 0 var(--space-4); padding: var(--space-3); border: 1px solid var(--alert); border-radius: var(--radius-1); background: var(--sheet); color: var(--alert); overflow-wrap: anywhere; }
 .toast { position: fixed; left: 50%; bottom: var(--space-6); z-index: 20; display: flex; align-items: center; gap: var(--space-3); max-width: min(560px, calc(100vw - 32px)); padding: var(--space-2) var(--space-3); transform: translateX(-50%);
-  border-radius: var(--radius-2); background: var(--sheet); color: var(--alert); box-shadow: var(--shadow-float); }
+  border: 1px solid var(--alert); border-radius: var(--radius-2); background: var(--sheet); color: var(--alert); box-shadow: var(--shadow-float); }
 
-.name { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: transparent; font: 650 16px/22px var(--font-sans); text-overflow: ellipsis; field-sizing: content; max-width: 40vw; }
+.name { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: transparent; font: 650 16px/22px var(--font-mono); text-overflow: ellipsis; field-sizing: content; max-width: 40vw; }
 .name:hover { border-color: var(--edge); }
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
-.menu > div { position: absolute; right: 0; top: 100%; z-index: 10; display: grid; min-width: 220px; margin-top: var(--space-1); padding: var(--space-1); border-radius: var(--radius-2); background: var(--sheet); box-shadow: var(--shadow-float); }
-.menu a { padding: var(--space-2) var(--space-3); border-radius: var(--radius-1); color: var(--ink); font: 550 14px/20px var(--font-sans); text-decoration: none; }
-.menu a:hover { background: var(--carbon-wash); }
+.menu > div { position: absolute; right: 0; top: 100%; z-index: 10; display: grid; width: max-content; margin-top: var(--space-1); padding: var(--space-1); border: 1px solid var(--ink); border-radius: var(--radius-2); background: var(--sheet); box-shadow: var(--shadow-float); }
+.menu a { padding: var(--space-2) var(--space-3); border-radius: var(--radius-1); color: var(--ink); font: 550 14px/20px var(--font-mono); text-decoration: none; }
+.menu a::before, .menu button::before { content: '- ' / ''; white-space: pre; }
+.menu a:hover { background: var(--ink); color: var(--sheet); }
 
 .sheetpane { grid-template-rows: auto minmax(0, 1fr) auto; }
-.formula { display: flex; align-items: center; gap: var(--space-3); height: 36px; padding: 0 var(--space-3); border-bottom: 1px solid var(--rule); font: 400 14px/20px var(--font-sans); font-variant-numeric: tabular-nums; }
-.formula b { flex: none; min-width: 72px; font: 550 13px/18px var(--font-sans); color: var(--ink-soft); }
-.formula span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button { display: none; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-1); background: none; font: 550 14px/20px var(--font-mono); text-align: left; cursor: pointer; }
+.menu button:hover { background: var(--ink); color: var(--sheet); }
+.formula { display: flex; align-items: center; gap: var(--space-3); height: 40px; padding: 0 var(--space-3); border-bottom: 1px solid var(--rule); font: 400 13px/18px var(--font-mono); }
+.formula b { flex: none; min-width: 72px; font-weight: 400; color: var(--ink-soft); }
+.formula button { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroller { position: relative; overflow: auto; outline: none; user-select: none; overscroll-behavior: contain; }
 .scroller:focus-visible { outline: 2px solid var(--carbon); outline-offset: -2px; }
 .canvas { position: relative; }
+.heads, .line { display: flex; }
 .heads { position: sticky; top: 0; z-index: 3; height: 28px; }
 .heads .colhead, .line .cell, .line .celledit { position: absolute; top: 0; }
-.heads .corner { position: sticky; left: 0; z-index: 1; }
+.heads .corner { position: sticky; left: 0; z-index: 2; }
 .line { position: absolute; left: 0; height: 28px; }
 .line .rowhead { position: sticky; left: 0; z-index: 2; }
 .line .celledit { z-index: 1; }
+/* The first column on a narrow screen. Its background is only a base, so a cell's own colour still wins. */
+.canvas .pin.pin { position: sticky; left: var(--head); z-index: 1; }
+.canvas .line .pin.pin { z-index: 2; }
+:where(.pin) { background-color: var(--sheet); }
 .scroller .cell { user-select: none; }
 .scroller .cell:has(.spill) { z-index: 1; overflow: visible; }
 .spill { display: block; width: max-content; padding-right: var(--space-2); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -45,27 +66,47 @@
 .examples { display: grid; justify-items: start; gap: var(--space-2); }
 .examples .sprite { margin-bottom: var(--space-2); }
 .examples p { margin: 0 0 var(--space-1); }
+.examples button::before { content: '> ' / ''; }
 .examples button { padding: var(--space-1) 0; border: 0; background: none; color: var(--carbon); font-weight: 550; text-align: left; cursor: pointer; }
 .examples button:hover { text-decoration: underline; }
-.script { font: 450 13px/18px var(--font-sans); color: var(--ink-soft); }
-.script summary { cursor: pointer; }
+.script { font: 450 13px/18px var(--font-mono); color: var(--ink-soft); }
+.script summary { width: max-content; list-style: none; cursor: pointer; }
+.script summary::-webkit-details-marker { display: none; }
+.script summary::before { content: '[+] ' / ''; }
+.script[open] summary::before { content: '[-] ' / ''; }
+.script summary:hover { color: var(--ink); }
 .script pre { max-height: 260px; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); overflow: auto; background: var(--sheet); color: var(--ink); font: 13px/18px ui-monospace, Menlo, Consolas, monospace; }
-.ref { display: inline-flex; gap: var(--space-2); }
+.ref { display: inline-flex; align-items: center; gap: var(--space-2); }
 
-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 64px)); padding: 0; border: 0; border-radius: var(--radius-2); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
+dialog { width: min(560px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 64px)); padding: 0; border: 1px solid var(--ink); border-radius: var(--radius-2); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
 dialog::backdrop { background: rgba(20, 21, 31, .45); }
-dialog header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); background: var(--sheet); border-bottom: 1px solid var(--rule); }
-dialog h2 { margin: 0; font: 650 16px/22px var(--font-sans); }
+dialog header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); background: var(--sheet); }
+dialog h2.rule { flex: 1; color: var(--ink); }
 dialog .body { padding: var(--space-4); }
 dialog .body p { margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
 dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .versions { margin: 0; padding: 0; list-style: none; }
-.versions li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--rule); }
+.versions li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--rule); }
 .versions div { flex: 1; min-width: 0; }
 .versions strong { display: block; font-weight: 550; overflow-wrap: anywhere; }
-.versions small { color: var(--ink-soft); font: 450 13px/18px var(--font-sans); }
+.versions small { color: var(--ink-soft); font: 450 13px/18px var(--font-mono); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 600px) { .topbar { padding: 0 var(--space-1); gap: 0; } .topbar .end { gap: 0; } .btn { padding: 0 var(--space-2); } }
+@media (max-width: 860px) {
+  .topbar { padding: 0 var(--space-1); gap: 0; }
+  .topbar .end { gap: 0; }
+  .name { font-size: 16px; min-height: 44px; }
+  .menu a, .menu button { min-height: 44px; display: flex; align-items: center; }
+  .formula { height: 44px; }
+  .formula b { min-width: 48px; }
+  .script summary { padding: var(--space-2) 0; }
+}
+@media (max-width: 600px) {
+  .booklist li { flex-wrap: wrap; gap: 0 var(--space-3); padding: var(--space-1) var(--space-2); }
+  .booklist .dots { display: none; }
+  .booklist .btn { margin-left: auto; }
+  .booklist a { max-width: 60%; padding: var(--space-1) 0; }
+  .booklist time { order: 1; flex-basis: 100%; }
+}
 .btn-ref { border: 0; cursor: pointer; }
 .btn-ref:hover { text-decoration: line-through; }
 /* Numbers sit on the right, so the room on their left goes to the digits. */
