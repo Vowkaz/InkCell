@@ -8,7 +8,7 @@ for await (const d of process.stdin) input += d
 const { FAKE_LOG: log, FAKE_REPLIES: replies } = process.env
 const call = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0
 const at = args.indexOf('--resume')
-appendFileSync(log, JSON.stringify({ input, session: at > 0 ? args[at + 1] : null, tools: args[args.indexOf('--tools') + 1] }) + '\n')
+appendFileSync(log, JSON.stringify({ input, session: at > 0 ? args[at + 1] : null, tools: args[args.indexOf('--tools') + 1], allowed: args.includes('--allowedTools') ? args[args.indexOf('--allowedTools') + 1] : null }) + '\n')
 const reply = JSON.parse(readFileSync(replies, 'utf8'))[call]
 const out = m => console.log(JSON.stringify(m))
 out({ type: 'system', subtype: 'init', session_id: `session-${call}` })

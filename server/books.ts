@@ -1,5 +1,5 @@
 import { cellName, rectName } from '../shared/a1.ts'
-import type { BookState, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
+import type { BookState, Finding, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
 import { perform } from './agent.ts'
 import type { Store } from './store.ts'
 import { Workbook } from './workbook.ts'
@@ -9,7 +9,7 @@ export class UserError extends Error { constructor(message: string, readonly sta
 interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
 interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void> }
 
-export interface Ask { text: string; model: string; selection?: { tab: string; range: Rect } }
+export interface Ask { text: string; model: string; web: boolean; selection?: { tab: string; range: Rect } }
 
 const typed = (text: string): Raw => (text === '' ? null : /^(true|false)$/i.test(text) ? text.toLowerCase() === 'true' : text)
 
@@ -132,15 +132,16 @@ export class Books {
       ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, signal: turn.abort.signal,
       onPhase: phase => { turn.phase = phase; this.send(o, { type: 'phase', phase }) },
     })
-    if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled' })
-    if ('error' in res) return this.answer(id, o, { text: res.error, status: 'error', script: res.script })
-    if (!res.snapshot) return this.answer(id, o, { text: res.reply, status: 'ok', script: res.script })
+    const { web } = res
+    if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled', web })
+    if ('error' in res) return this.answer(id, o, { text: res.error, status: 'error', script: res.script, web })
+    if (!res.snapshot) return this.answer(id, o, { text: res.reply, status: 'ok', script: res.script, web })
     const revisionId = this.store.addRevision(id, 'claude', ask.text, res.changes, res.snapshot)
     this.reload(id)
-    this.answer(id, o, { text: 'Done.', status: 'ok', revisionId, steps: res.summary, script: res.script })
+    this.answer(id, o, { text: 'Done.', status: 'ok', revisionId, steps: res.summary, script: res.script, web })
   }
 
-  private answer(id: number, o: Open, m: { text: string; status: Message['status']; revisionId?: number; steps?: string[]; script?: string }) {
+  private answer(id: number, o: Open, m: { text: string; status: Message['status']; revisionId?: number; steps?: string[]; script?: string; web?: Finding[] }) {
     o.turn = null
     this.store.addMessage(id, { role: 'claude', revisionId: null, ...m })
     this.publish(id)

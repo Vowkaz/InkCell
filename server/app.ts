@@ -20,6 +20,7 @@ const AskBody = z.object({
   text: z.string().trim().min(1).max(20_000),
   model: z.enum(['sonnet', 'opus', 'haiku']).default('sonnet'),
   selection: z.object({ tab: z.string(), range: RectShape }).optional(),
+  web: z.boolean().default(false),
 })
 
 /** `allowed` are the other names or addresses this server may be reached by, without the port. */

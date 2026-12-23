@@ -73,6 +73,8 @@ const rolling = (c: number, r: number, t: number) => 1 + .7 * Math.sin(c * .8 + 
 /** One movement per step, so the wait shows which step it is. */
 export const phases: Record<Phase, Scene> = {
   writing: sheet3d(64, 23, (c, r, t) => ({ h: resting(c, r) * ease(((t * 6) % (N * N + 6)) - (r * N + c)) })),
+  // One tall column goes over the sheet, cell by cell.
+  searching: sheet3d(64, 23, (c, r, t) => { const at = Math.floor(t * 5) % (N * N); return { h: r * N + c === at ? 2.6 : resting(c, r) * .5 } }),
   running: sheet3d(64, 23, (c, r, t) => ({ h: rolling(c, r, t * 2) })),
   checking: sheet3d(64, 23, (c, r, t) => ({ h: resting(c, r), ...(r * N + c < (t * 8) % (N * N + 6) && { bg: 'canary' as const }) })),
   fixing: sheet3d(64, 23, (c, r, t) => {

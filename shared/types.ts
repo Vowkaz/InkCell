@@ -34,6 +34,15 @@ export interface Revision {
   createdAt: number
 }
 
+/** What a web search brought back for one question. */
+export interface Finding {
+  question: string
+  answer: string
+  /** Something the person should know, such as sources that disagree. */
+  note?: string
+  sources: { title: string; url: string }[]
+}
+
 export interface Message {
   id: number
   role: 'user' | 'claude'
@@ -43,6 +52,8 @@ export interface Message {
   /** What changed, one line each. */
   steps: string[]
   script: string | null
+  /** What was looked up on the web for this answer. */
+  web: Finding[] | null
   createdAt: number
 }
 
@@ -56,7 +67,7 @@ export interface BookState extends BookInfo {
   turn: TurnState | null
 }
 
-export type Phase = 'writing' | 'running' | 'checking' | 'fixing'
+export type Phase = 'writing' | 'searching' | 'running' | 'checking' | 'fixing'
 export interface TurnState { phase: Phase }
 
 export type ServerEvent =

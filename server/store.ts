@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import type { BookInfo, Change, Message, Revision, Snapshot } from '../shared/types.ts'
+import type { BookInfo, Change, Finding, Message, Revision, Snapshot } from '../shared/types.ts'
 
 const KEEP_REVISIONS = 200
 
@@ -21,6 +21,7 @@ export class Store {
       CREATE INDEX IF NOT EXISTS messages_book ON messages (book, id);`)
     const columns = this.db.pragma('table_info(messages)') as { name: string }[]
     if (!columns.some(c => c.name === 'script')) this.db.exec('ALTER TABLE messages ADD COLUMN script TEXT')
+    if (!columns.some(c => c.name === 'web')) this.db.exec('ALTER TABLE messages ADD COLUMN web TEXT')
   }
 
   close() { this.db.close() }
@@ -66,13 +67,13 @@ export class Store {
     return row && JSON.parse(gunzipSync(row.snapshot).toString())
   }
 
-  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[]; script?: string | null }) {
-    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, script, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), m.script ?? null, Date.now())
+  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[]; script?: string | null; web?: Finding[] }) {
+    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, script, web, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), m.script ?? null, m.web ? JSON.stringify(m.web) : null, Date.now())
   }
 
   messages(book: number): Message[] {
-    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, script, created AS createdAt FROM messages WHERE book = ? ORDER BY id').all(book) as (Omit<Message, 'steps'> & { steps: string })[]
-    return rows.map(m => ({ ...m, steps: JSON.parse(m.steps) }))
+    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, script, web, created AS createdAt FROM messages WHERE book = ? ORDER BY id').all(book) as (Omit<Message, 'steps' | 'web'> & { steps: string; web: string | null })[]
+    return rows.map(m => ({ ...m, steps: JSON.parse(m.steps), web: m.web ? JSON.parse(m.web) : null }))
   }
 }

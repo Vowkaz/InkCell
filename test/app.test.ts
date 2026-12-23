@@ -41,6 +41,68 @@ it('runs the script, has it checked, and keeps it as one revision', async () => 
   await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id }); expect(at(0, 0)).toBe(1)
 })
 
+const questions = '```search\nCDI in January 2026?\n```'
+const findings = JSON.stringify([{ question: 1, answer: '1.1642%', note: 'Sources differ.', sources: [{ title: 'BCB', url: 'https://bcb.gov.br/cdi' }] }])
+const askWeb = async (...r: unknown[]) => { replies(...r); await post(`/api/books/${id}/messages`, { text: 'CDI', web: true }); await ctx.books.settled(id) }
+
+it('searches in a separate call that never sees the workbook', async () => {
+  await ctx.app.inject({ method: 'PUT', url: `/api/books/${id}/cell`, payload: { tab: 'Sheet1', r: 0, c: 0, text: 'Segredo' } })
+  await askWeb(questions, findings, js('sheet("Sheet1").set("B1", 0.011642)'), 'OK')
+  const calls = log()
+  expect(calls.map(c => [c.tools, c.allowed])).toEqual([['', null], ['WebSearch', 'WebSearch'], ['', null], ['', null]])
+  expect(calls[1].session).toBeNull()
+  expect(calls[1].input).toContain('CDI in January 2026?')
+  expect(calls[1].input).not.toContain('Segredo')
+  expect(calls[2]).toMatchObject({ session: 'session-0', input: expect.stringContaining('1.1642%') })
+  expect(at(0, 1)).toBe(0.011642)
+  expect(last()).toMatchObject({ text: 'Done.', web: [{ question: 'CDI in January 2026?', note: 'Sources differ.', sources: [{ title: 'BCB', url: 'https://bcb.gov.br/cdi' }] }] })
+})
+
+it('does not search when Web is off', async () => {
+  await ask(questions)
+  expect(log()).toHaveLength(1)
+  expect(last()).toMatchObject({ text: 'This needs the web. Turn on Web and send it again.', status: 'ok', web: null })
+})
+
+it('searches only once', async () => {
+  await askWeb(questions, findings, questions)
+  expect(log()).toHaveLength(3)
+  expect(last()).toMatchObject({ status: 'error', web: [{ question: 'CDI in January 2026?' }] })
+  expect(state().revisions).toHaveLength(1)
+})
+
+it('refuses a search asked for while checking, and says why', async () => {
+  const script = js('sheet("Sheet1").set("A1", 1)')
+  await askWeb(script, questions)
+  expect(log()).toHaveLength(2)
+  expect(last()).toMatchObject({ status: 'error', web: null, text: expect.stringMatching(/asked for a web search too late/) }); expect(at(0, 0)).toBeNull()
+  await ask(script, questions)
+  expect(last()).toMatchObject({ status: 'error', text: expect.stringMatching(/Turn on Web/) })
+})
+
+it('says which questions did not fit in the search', async () => {
+  await askWeb('```search\n1a\n2a\n3a\n4a\n5a\n6a\n```', findings, js('sheet("Sheet1").set("A1", 1)'), 'OK')
+  expect(log()[1].input).toContain('5a'); expect(log()[1].input).not.toContain('6a')
+  expect(log()[2].input).toContain('Not searched')
+  expect(last().web![5]).toEqual({ question: '6a', answer: '', note: 'Not searched: a request can look up 5 questions.', sources: [] })
+})
+
+it('keeps nothing when the search fails, and still says what was asked', async () => {
+  await askWeb(questions, 'oops')
+  expect(at(0, 0)).toBeNull(); expect(state().revisions).toHaveLength(1)
+  expect(last()).toMatchObject({ status: 'error', text: expect.stringMatching(/web search did not return/), web: [{ question: 'CDI in January 2026?', answer: '', sources: [] }] })
+})
+
+it('can be stopped while searching', async () => {
+  replies(questions, { hang: true })
+  await post(`/api/books/${id}/messages`, { text: 'CDI', web: true })
+  const done = ctx.books.settled(id)
+  await expect.poll(() => state().turn?.phase, { timeout: 5000 }).toBe('searching')
+  await expect.poll(() => log().length, { timeout: 5000 }).toBe(2)
+  await post(`/api/books/${id}/cancel`, {}); await done
+  expect(last()).toMatchObject({ status: 'cancelled', web: [{ question: 'CDI in January 2026?' }] })
+})
+
 it('tells the user and Claude which totals were recalculated', async () => {
   await ask(js('sheet("Sheet1").set("A1", [[1], ["=A1+1"]])'), 'OK')
   await ask(js('sheet("Sheet1").set("A1", 5)'), 'OK')

@@ -29,6 +29,8 @@ export interface RunOptions {
   model: string
   /** Continues an earlier call, so the second step still knows the first. */
   session?: string
+  /** Lets this call search the web. Never use it for a call that sees the workbook. */
+  web?: boolean
   cwd: string
   signal: AbortSignal
 }
@@ -44,10 +46,11 @@ export function explain(raw: string, resetsAt?: number): string {
   return `Claude stopped with an error: ${raw.trim().slice(0, 500) || 'no details were given'}`
 }
 
-/** One question to Claude, with no tools at all: it can only answer with text. */
+/** One question to Claude, with no tools at all unless `web` is set: it can only answer with text. */
 export function runClaude(o: RunOptions): Promise<RunResult> {
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', o.web ? 'WebSearch' : '', '--strict-mcp-config', '--setting-sources', '',
     '--disable-slash-commands', '--model', o.model, '--system-prompt', o.system]
+  if (o.web) args.push('--allowedTools', 'WebSearch')
   if (o.session) args.push('--resume', o.session)
 
   return new Promise(resolve => {
