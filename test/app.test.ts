@@ -41,6 +41,14 @@ it('runs the script, has it checked, and keeps it as one revision', async () => 
   await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id }); expect(at(0, 0)).toBe(1)
 })
 
+it('tells the user and Claude which totals were recalculated', async () => {
+  await ask(js('sheet("Sheet1").set("A1", [[1], ["=A1+1"]])'), 'OK')
+  await ask(js('sheet("Sheet1").set("A1", 5)'), 'OK')
+  expect(last().steps).toEqual(['Changed A1 in Sheet1', 'Recalculated A2 in Sheet1'])
+  expect(state().revisions.at(-1)!.changes).toContainEqual({ tab: 'Sheet1', r1: 1, c1: 0, r2: 1, c2: 0 })
+  expect(log()[1].input).toContain('Sheet1!A2: 2 became 6')
+})
+
 it('runs a corrected script on the original workbook, not on the rejected result', async () => {
   await ask(js('sheet("Sheet1").set("A1", 1); sheet("Sheet1").set("B1", 1)'), `Wrong column.\n${js('sheet("Sheet1").set("C1", 2)')}`, 'OK')
   expect([at(0, 0), at(0, 1), at(0, 2)]).toEqual([null, null, 2])
@@ -78,6 +86,7 @@ it('can be stopped while checking, and refuses edits meanwhile', async () => {
   const done = ctx.books.settled(id)
   await expect.poll(() => state().turn?.phase, { timeout: 5000 }).toBe('checking')
   expect((await post(`/api/books/${id}/messages`, { text: 'x' })).statusCode).toBe(409)
+  expect((await post(`/api/books/${id}/paste`, { tab: 'Sheet1', r: 0, c: 0, rows: [['1']] })).statusCode).toBe(409)
   await post(`/api/books/${id}/cancel`, {}); await done
   expect(at(0, 0)).toBeNull(); expect(last().status).toBe('cancelled')
 })
@@ -87,6 +96,20 @@ it('tells Claude about the sheet, the selection and earlier changes', async () =
   replies(js('reply("ok")'))
   await post(`/api/books/${id}/messages`, { text: 'x', selection: { tab: 'Sheet1', range: { r1: 0, c1: 1, r2: 3, c2: 1 } } }); await ctx.books.settled(id)
   expect(log()[0].input).toMatch(/1\t\tPrice[^]*Sheet1!B1:B4[^]*Edited B1 in Sheet1/)
+})
+
+it('pastes a block by hand as one revision, and clears it', async () => {
+  const rows = [['00123', '1234.56', 'true'], ['', '=C2*2', '12345678000199123']]
+  expect((await post(`/api/books/${id}/paste`, { tab: 'Sheet1', r: 1, c: 1, rows })).statusCode).toBe(204)
+  expect([at(1, 1), at(1, 2), at(1, 3), at(2, 1), at(2, 2), at(2, 3)]).toEqual(['00123', 1234.56, true, null, 2469.12, '12345678000199123'])
+  expect(state().revisions.slice(1).map(r => [r.kind, r.label])).toEqual([['manual', 'Pasted B2:D3 in Sheet1']])
+  await post(`/api/books/${id}/clear`, { tab: 'Sheet1', range: { r1: 1, c1: 1, r2: 2, c2: 2 } })
+  expect([at(1, 1), at(2, 2), at(1, 3)]).toEqual([null, null, true])
+  await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id }); expect(at(1, 1)).toBe('00123')
+  const count = state().revisions.length
+  await post(`/api/books/${id}/clear`, { tab: 'Sheet1', range: { r1: 50, c1: 9, r2: 50, c2: 9 } })
+  expect((await post(`/api/books/${id}/paste`, { tab: 'Sheet1', r: 199_999, c: 0, rows: [['1'], ['2']] })).statusCode).toBe(400)
+  expect(state().revisions).toHaveLength(count)
 })
 
 it('is closed to other sites', async () => {

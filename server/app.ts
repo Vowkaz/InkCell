@@ -94,6 +94,18 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
     try { books.setCell(id, b.tab, b.r, b.c, b.text) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message) }
     return reply.code(204).send()
   })
+  app.post('/api/books/:id/paste', async (req, reply) => {
+    const b = z.object({ tab: z.string(), r: n, c: n, rows: z.array(z.array(z.string().max(32_767)).min(1)).min(1) }).parse(req.body)
+    const { id } = Id.parse(req.params)
+    try { books.paste(id, b.tab, b.r, b.c, b.rows) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message) }
+    return reply.code(204).send()
+  })
+  app.post('/api/books/:id/clear', async (req, reply) => {
+    const b = z.object({ tab: z.string(), range: RectShape }).parse(req.body)
+    const { id } = Id.parse(req.params)
+    try { books.clear(id, b.tab, b.range) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message) }
+    return reply.code(204).send()
+  })
   app.post('/api/books/:id/messages', async (req, reply) => { books.ask(Id.parse(req.params).id, AskBody.parse(req.body)); return reply.code(202).send() })
   app.post('/api/books/:id/cancel', async (req, reply) => { books.cancel(Id.parse(req.params).id); return reply.code(202).send() })
   app.post('/api/books/:id/revert', async (req, reply) => {

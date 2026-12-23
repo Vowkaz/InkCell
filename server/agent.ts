@@ -30,6 +30,7 @@ Rules for the script
 What to check in step 2
 - Every part of the request was done, on every row it covers, including the last one.
 - Values look right: work one or two out from the inputs shown.
+- Totals and summaries that should follow the change are listed under recalculated. That list has cells the script did not write whose result changed. If one is missing, find out why: the new data may fall outside its range or not match its criteria.
 - Nothing was overwritten or removed that the request did not call for.
 - There are no new formula errors.`
 

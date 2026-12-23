@@ -29,6 +29,7 @@ export interface Revision {
   id: number
   kind: 'import' | 'claude' | 'manual' | 'undo'
   label: string
+  /** Cells written, then cells whose result changed because of them. */
   changes: Change[]
   createdAt: number
 }

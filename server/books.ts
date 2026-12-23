@@ -1,4 +1,4 @@
-import { cellName } from '../shared/a1.ts'
+import { cellName, rectName } from '../shared/a1.ts'
 import type { BookState, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
 import { perform } from './agent.ts'
 import type { Store } from './store.ts'
@@ -10,6 +10,8 @@ interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
 interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void> }
 
 export interface Ask { text: string; model: string; selection?: { tab: string; range: Rect } }
+
+const typed = (text: string): Raw => (text === '' ? null : /^(true|false)$/i.test(text) ? text.toLowerCase() === 'true' : text)
 
 /** Open workbooks, the request running on each, and who is watching. */
 export class Books {
@@ -69,13 +71,26 @@ export class Books {
 
   /** A quick fix typed by the user. */
   setCell(id: number, tab: string, r: number, c: number, text: string) {
+    this.manual(id, `Edited ${cellName(r, c)} in ${tab}`, wb => wb.setCells(tab, cellName(r, c), [[typed(text)]]))
+  }
+
+  /** A block pasted by the user, as one revision. */
+  paste(id: number, tab: string, r: number, c: number, rows: string[][]) {
+    const at = rectName({ r1: r, c1: c, r2: r + rows.length - 1, c2: c + Math.max(...rows.map(x => x.length)) - 1 })
+    this.manual(id, `Pasted ${at} in ${tab}`, wb => wb.setCells(tab, cellName(r, c), rows.map(x => x.map(typed))))
+  }
+
+  /** Empties cells and keeps their formatting. */
+  clear(id: number, tab: string, x: Rect) {
+    this.manual(id, `Cleared ${rectName(x)} in ${tab}`, wb => wb.clear(tab, rectName(x), false))
+  }
+
+  private manual(id: number, label: string, edit: (wb: Workbook) => void) {
     const o = this.idle(id)
-    const at = cellName(r, c)
-    let value: Raw = text
-    if (text === '') value = null
-    else if (/^(true|false)$/i.test(text)) value = text.toLowerCase() === 'true'
-    o.wb.setCells(tab, at, [[value]])
-    this.store.addRevision(id, 'manual', `Edited ${at} in ${tab}`, o.wb.takeChanges(), o.wb.snapshot())
+    edit(o.wb)
+    const changes = o.wb.takeChanges()
+    if (!changes.length) return
+    this.store.addRevision(id, 'manual', label, changes, o.wb.snapshot())
     this.publish(id)
   }
 

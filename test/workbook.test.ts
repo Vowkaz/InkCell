@@ -107,6 +107,28 @@ describe('structure', () => {
   })
 })
 
+describe('recalculated cells', () => {
+  const after = (w: Workbook, edit: () => void) => { w.trackValues(); edit(); return w.recalculated(w.takeChanges()) }
+
+  it('lists results that changed in other cells and tabs, but not the cells written', () => {
+    const w = make([[1, '=A1*2', '=5+5']])
+    w.addTab('Resumo'); w.setCells('Resumo', 'A1', [['Total', '=SUM(Sheet1!A:A)']]); w.takeChanges()
+    expect(after(w, () => w.setCells(T, 'A1', [[4]]))).toEqual({
+      changes: [{ tab: 'Resumo', r1: 0, c1: 1, r2: 0, c2: 1 }, { tab: T, r1: 0, c1: 1, r2: 0, c2: 1 }],
+      count: 2, list: ['Sheet1!B1: 2 became 8', 'Resumo!B1: 1 became 4'],
+    })
+  })
+  it('does not count cells that only moved', () => {
+    const w = make([[1, 'x'], [2, 'y'], ['=SUM(A1:A2)', '=A1']])
+    expect(after(w, () => { w.insert(T, 'rows', 1, 2); w.insert(T, 'columns', 0, 1); w.renameTab(T, 'Dados') }).count).toBe(0)
+    expect(after(w, () => w.remove('Dados', 'rows', 3, 1)).list).toEqual(['Dados!B4: 3 became 1'])
+  })
+  it('leaves out formulas that change on their own, and what depends on them', () => {
+    const w = make([['=RAND()', 1], ['=A1+1', 2], ['=SUM(A1:A2)', '=SUM(B1:B2)']])
+    expect(after(w, () => w.setCells(T, 'B1', [[5]])).list).toEqual(['Sheet1!B3: 3 became 7'])
+  })
+})
+
 it('round-trips through a snapshot', () => {
   const w = make([['x', '00123', '=1+1', true]])
   w.format(T, 'D9', { bg: '#ff0000' }); w.setWidth(T, 'A', 90); w.addTab('Vazia')

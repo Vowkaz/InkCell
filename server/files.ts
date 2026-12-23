@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { splitDelimited } from '../shared/delimited.ts'
 import { display, isDateFmt } from '../shared/format.ts'
 import type { Raw, Snapshot, Style } from '../shared/types.ts'
 import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
@@ -106,25 +107,7 @@ export function parseCsv(text: string): { rows: string[][]; delimiter: string } 
   const src = text.replace(/^\uFEFF/, '')
   const first = src.split(/\r?\n/, 1)[0].replace(/"[^"]*"/g, '')
   const delimiter = [';', '\t', ','].map(d => ({ d, n: first.split(d).length })).sort((a, b) => b.n - a.n)[0].d
-  const rows: string[][] = []
-  let row: string[] = []
-  let cur = ''
-  let quoted = false
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i]
-    if (quoted) {
-      if (ch !== '"') cur += ch
-      else if (src[i + 1] === '"') { cur += '"'; i++ }
-      else quoted = false
-    } else if (ch === '"' && cur === '') quoted = true
-    else if (ch === delimiter) { row.push(cur); cur = '' }
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && src[i + 1] === '\n') i++
-      row.push(cur); rows.push(row); row = []; cur = ''
-    } else cur += ch
-  }
-  if (cur !== '' || row.length) { row.push(cur); rows.push(row) }
-  return { rows, delimiter }
+  return { rows: splitDelimited(src, delimiter), delimiter }
 }
 
 export function importCsv(data: Buffer, name: string): Imported {

@@ -1,4 +1,4 @@
-import { DetailedCellError, HyperFormula, type RawCellContent } from 'hyperformula'
+import { DetailedCellError, HyperFormula, type RawCellContent, type SimpleCellAddress, type SimpleCellRange } from 'hyperformula'
 import { cellName, parseRange } from '../shared/a1.ts'
 import type { CellView, Change, Raw, Rect, Snapshot, Style, TabInfo } from '../shared/types.ts'
 
@@ -16,6 +16,7 @@ const HF_CONFIG = {
 
 interface Tab { name: string; id: number; styles: (Style | undefined)[][]; widths: Record<number, number> }
 
+const plain = (x: unknown): Raw => (x instanceof DetailedCellError ? x.value : ((x ?? null) as Raw))
 const area = (x: Rect) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
 
 /** Text that only looks like a number (codes, long ids, phone numbers) must not lose digits. */
@@ -51,6 +52,8 @@ export class Workbook {
   private hf: HyperFormula
   private tabs: Tab[]
   private touched: Change[] = []
+  /** Values when tracking started, by tab id, kept in current coordinates. */
+  private before = new Map<number, Raw[][]>()
 
   constructor(snap: Snapshot) {
     const sheets: Record<string, RawCellContent[][]> = {}
@@ -102,6 +105,46 @@ export class Workbook {
     return out
   }
 
+  /** Remembers every value, so that `recalculated` can tell what changed since. */
+  trackValues() {
+    this.before = new Map(this.tabs.map(t => [t.id, this.hf.getSheetValues(t.id).map(row => row.map(plain))]))
+  }
+
+  /** Cells whose result changed since `trackValues` although nothing in `written` covers them. */
+  recalculated(written: Change[], limit = 20): { changes: Change[]; count: number; list: string[] } {
+    const unstable = this.unstable()
+    const found: Change[] = []
+    const list: string[] = []
+    for (const t of this.tabs) {
+      const old = this.before.get(t.id)
+      if (!old) continue
+      const own = written.filter(x => x.tab === t.name)
+      this.hf.getSheetValues(t.id).forEach((row, r) => row.forEach((value, c) => {
+        const [a, b] = [old[r]?.[c] ?? null, plain(value)]
+        if (a === b || unstable.has(`${t.id}:${r}:${c}`) || own.some(x => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2)) return
+        found.push({ tab: t.name, r1: r, c1: c, r2: r, c2: c })
+        if (list.length < limit) list.push(`${t.name}!${cellName(r, c)}: ${JSON.stringify(a)} became ${JSON.stringify(b)}`)
+      }))
+    }
+    return { changes: coalesce(found), count: found.length, list }
+  }
+
+  /** Cells that get a new result on every calculation, and all that depend on them. */
+  private unstable(): Set<string> {
+    const seen = new Set<string>()
+    const queue: (SimpleCellAddress | SimpleCellRange)[] = []
+    for (const t of this.tabs) this.hf.getSheetFormulas(t.id).forEach((row, r) => row.forEach((f, c) => {
+      if (f && /\b(NOW|RAND|RANDBETWEEN)\(/i.test(f)) queue.push({ sheet: t.id, row: r, col: c })
+    }))
+    for (let x = queue.pop(); x; x = queue.pop()) {
+      const key = 'start' in x ? `${x.start.sheet}:${x.start.row}:${x.start.col}:${x.end.row}:${x.end.col}` : `${x.sheet}:${x.row}:${x.col}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      queue.push(...this.hf.getCellDependents(x))
+    }
+    return seen
+  }
+
   /** Every cell that shows an error, up to a limit, and how many there are. */
   errors(limit = 20): { count: number; list: string[] } {
     let count = 0
@@ -149,7 +192,6 @@ export class Workbook {
 
   calculate(tabName: string, formula: string): Raw | Raw[][] {
     const v = this.hf.calculateFormula(formula, this.tab(tabName).id)
-    const plain = (x: unknown): Raw => (x instanceof DetailedCellError ? x.value : (x as Raw))
     return Array.isArray(v) ? v.map(row => row.map(plain)) : plain(v)
   }
 
@@ -270,14 +312,17 @@ export class Workbook {
     const t = this.tab(tabName)
     const { rows, cols } = this.size(t)
     const isRow = axis === 'rows'
+    const old = this.before.get(t.id) ?? []
     if ((isRow ? rows : cols) + count > (isRow ? MAX_ROWS : MAX_COLS)) throw new Error('The sheet would become too large.')
     const dims = this.hf.getSheetDimensions(t.id)
     if (isRow) {
       if (at < dims.height) this.hf.addRows(t.id, [at, count])
       if (at < t.styles.length) t.styles.splice(at, 0, ...Array.from({ length: count }, () => []))
+      if (at < old.length) old.splice(at, 0, ...Array.from({ length: count }, () => []))
     } else {
       if (at < dims.width) this.hf.addColumns(t.id, [at, count])
       for (const row of t.styles) if (row && at < row.length) row.splice(at, 0, ...Array<undefined>(count).fill(undefined))
+      for (const row of old) if (at < row.length) row.splice(at, 0, ...Array<null>(count).fill(null))
       t.widths = this.shiftWidths(t.widths, c => (c >= at ? c + count : c))
     }
     const move = (n: number) => (n >= at ? n + count : n)
@@ -294,9 +339,11 @@ export class Workbook {
     if (isRow) {
       if (n > 0) this.hf.removeRows(t.id, [at, n])
       t.styles.splice(at, count)
+      this.before.get(t.id)?.splice(at, count)
     } else {
       if (n > 0) this.hf.removeColumns(t.id, [at, n])
       for (const row of t.styles) row?.splice(at, count)
+      for (const row of this.before.get(t.id) ?? []) row.splice(at, count)
       t.widths = this.shiftWidths(t.widths, c => (c < at ? c : c < at + count ? -1 : c - count))
     }
     const end = at + count

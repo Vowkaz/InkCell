@@ -55,6 +55,15 @@ it('reports overwritten cells and new formula errors', async () => {
   expect(report).toMatch(/before="0" after="1">\nSheet1!B3 #DIV\/0!/)
 })
 
+it('reports results that were recalculated in cells the script did not write', async () => {
+  const out = await run([[1, '=A1*2']], 'sheet("Sheet1").set("A1", 3)')
+  expect(out.summary).toEqual(['Changed A1 in Sheet1', 'Recalculated B1 in Sheet1'])
+  expect(out.changes).toEqual([{ tab: 'Sheet1', r1: 0, c1: 0, r2: 0, c2: 0 }, { tab: 'Sheet1', r1: 0, c1: 1, r2: 0, c2: 1 }])
+  expect(out.report).toContain('<recalculated count="1">\nSheet1!B1: 2 became 6\n</recalculated>')
+  expect(out.report).toContain('1 cells that already had content')
+  expect((await run([[1, '=A1*2']], 'sheet("Sheet1").set("D1", 3)')).report).toContain('<recalculated count="0">\nNone.')
+})
+
 it('merges cell-by-cell writes into ranges, on 10,000 rows', async () => {
   const out = await run([['h']], 'const s = sheet("Sheet1"); for (let r = 2; r <= 10001; r++) { s.set("A" + r, r); s.set("B" + r, "x" + r) }')
   expect(out.error).toBeNull()

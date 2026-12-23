@@ -12,6 +12,7 @@ const MEMORY = 512 * 1024 * 1024
 
 const job = workerData as Job
 const wb = new Workbook(job.snapshot)
+wb.trackValues()
 const errorsBefore = wb.errors(0).count
 const actions = new Map<string, number>()
 const logs: string[] = []
@@ -93,11 +94,11 @@ async function execute(script: string): Promise<string | null> {
   return run(PRELUDE, 'prelude.js') ?? run(script, 'script.js')
 }
 
-function summarise(changes: Change[]): string[] {
+function summarise(changes: Change[], recalculated: Change[]): string[] {
   const out = [...actions].map(([label, n]) => (/^(Inserted|Deleted) (rows|columns)/.test(label) ? label.replace(/ (row|column)s /, (_, w) => ` ${n} ${w}${n === 1 ? '' : 's'} `) : label))
-  for (const tab of new Set(changes.map(c => c.tab))) {
-    const ranges = changes.filter(c => c.tab === tab).map(rectName)
-    out.push(`Changed ${ranges.slice(0, 5).join(', ')}${ranges.length > 5 ? ` and ${ranges.length - 5} more ranges` : ''} in ${tab}`)
+  for (const [verb, list] of [['Changed', changes], ['Recalculated', recalculated]] as const) for (const tab of new Set(list.map(c => c.tab))) {
+    const ranges = list.filter(c => c.tab === tab).map(rectName)
+    out.push(`${verb} ${ranges.slice(0, 5).join(', ')}${ranges.length > 5 ? ` and ${ranges.length - 5} more ranges` : ''} in ${tab}`)
   }
   return out
 }
@@ -121,16 +122,18 @@ function overwritten(before: Snapshot, after: Snapshot, changes: Change[]): stri
 
 const error = await execute(job.script)
 const changes = wb.takeChanges()
+const recalculated = wb.recalculated(changes)
 const snapshot = wb.snapshot()
-const summary = summarise(changes)
+const summary = summarise(changes, recalculated.changes)
 const errors = wb.errors()
 const shown = changes.slice(0, 12).map(x => `${x.tab}!${rectName(x)}\n${table(wb, x.tab, { ...x, c2: Math.min(x.c2, x.c1 + 29) }, 10, 3)}`)
 const report = [
   `<done>\n${summary.join('\n') || 'Nothing changed.'}\n</done>`,
   `<overwritten>\n${overwritten(job.snapshot, snapshot, changes)}\n</overwritten>`,
+  `<recalculated count="${recalculated.count}">\n${recalculated.list.join('\n') || 'None.'}\n</recalculated>`,
   `<formula_errors before="${errorsBefore}" after="${errors.count}">\n${errors.list.join('\n')}\n</formula_errors>`,
   ...(shown.length ? [`<changed_cells>\n${shown.join('\n\n')}${changes.length > 12 ? `\n\n(${changes.length - 12} more ranges)` : ''}\n</changed_cells>`] : []),
   ...(logs.length ? [`<log>\n${logs.join('\n').slice(0, 40_000)}\n</log>`] : []),
 ].join('\n')
-const outcome: Outcome = { error, changed: edits > 0, snapshot, changes, summary, report, reply: replied }
+const outcome: Outcome = { error, changed: edits > 0, snapshot, changes: [...changes, ...recalculated.changes], summary, report, reply: replied }
 parentPort!.postMessage(outcome)
