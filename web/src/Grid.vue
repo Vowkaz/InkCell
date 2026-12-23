@@ -1,0 +1,210 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { cellName, colName, rectName } from '../../shared/a1.ts'
+import { display, editable, typedNumber } from '../../shared/format.ts'
+import type { CellView, Change, Rect, TabInfo } from '../../shared/types.ts'
+import { api } from './api.ts'
+
+const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean }>()
+const emit = defineEmits<{ select: [Rect]; error: [string] }>()
+
+const ROW = 28, HEAD = 56, WIDTH = 110, CR = 100, CC = 40
+const scroller = useTemplateRef('scroller')
+const editor = useTemplateRef<HTMLInputElement[]>('editor')
+const view = reactive({ top: 0, left: 0, w: 1200, h: 800 })
+const anchor = reactive({ r: 0, c: 0 })
+const focus = reactive({ r: 0, c: 0 })
+const editing = ref<{ r: number; c: number; text: string } | null>(null)
+const chunks = reactive(new Map<string, { version: number; cells: CellView[][] }>())
+const loading = new Set<string>()
+
+const rows = computed(() => Math.max(100, props.tab.rows + 30))
+const cols = computed(() => Math.max(26, props.tab.cols + 5))
+/** Left edge of every column, plus the total width. */
+const lefts = computed(() => {
+  const out = [HEAD]
+  for (let c = 0; c < cols.value; c++) out.push(out[c] + (props.tab.widths[c] ?? WIDTH))
+  return out
+})
+const width = (c: number) => lefts.value[c + 1] - lefts.value[c]
+const total = computed(() => lefts.value[cols.value])
+const shownRows = computed(() => {
+  const a = Math.max(0, Math.floor(view.top / ROW) - 5)
+  const b = Math.min(rows.value - 1, Math.ceil((view.top + view.h) / ROW) + 5)
+  return Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+})
+const shownCols = computed(() => {
+  const out: number[] = []
+  for (let c = 0; c < cols.value; c++) if (lefts.value[c + 1] > view.left && lefts.value[c] < view.left + view.w) out.push(c)
+  return out
+})
+const sel = computed<Rect>(() => ({ r1: Math.min(anchor.r, focus.r), c1: Math.min(anchor.c, focus.c), r2: Math.max(anchor.r, focus.r), c2: Math.max(anchor.c, focus.c) }))
+
+const EMPTY: CellView = { v: null }
+function cell(r: number, c: number): CellView {
+  if (r >= props.tab.rows || c >= props.tab.cols) return EMPTY
+  const a = Math.floor(r / CR), b = Math.floor(c / CC)
+  return chunks.get(`${a}:${b}`)?.cells[r - a * CR]?.[c - b * CC] ?? EMPTY
+}
+
+const query = (x: Rect) => `/books/${props.book}/cells?${new URLSearchParams({ tab: props.tab.name, r1: `${x.r1}`, c1: `${x.c1}`, r2: `${x.r2}`, c2: `${x.c2}` })}`
+async function fetchChunk(key: string, a: number, b: number) {
+  const tab = props.tab.name
+  loading.add(key)
+  let ok = true
+  try {
+    const got = await api<{ version: number; cells: CellView[][] }>('GET', query({ r1: a * CR, c1: b * CC, r2: Math.min(a * CR + CR, props.tab.rows) - 1, c2: Math.min(b * CC + CC, props.tab.cols) - 1 }))
+    if (tab === props.tab.name) chunks.set(key, got)
+  } catch (e) {
+    // The tab can be renamed or shrink while Claude works; the next version brings the right one.
+    ok = false
+    if (!props.locked) emit('error', (e as Error).message)
+  }
+  loading.delete(key)
+  if (ok) load()
+}
+function load() {
+  const rs = shownRows.value.filter(r => r < props.tab.rows)
+  const cs = shownCols.value.filter(c => c < props.tab.cols)
+  if (!rs.length || !cs.length) return
+  for (let a = Math.floor(rs[0] / CR); a <= Math.floor(rs.at(-1)! / CR); a++) for (let b = Math.floor(cs[0] / CC); b <= Math.floor(cs.at(-1)! / CC); b++) {
+    const key = `${a}:${b}`
+    if (!loading.has(key) && (chunks.get(key)?.version ?? 0) < props.version) void fetchChunk(key, a, b)
+  }
+}
+watch(() => props.tab.name, () => { chunks.clear(); editing.value = null; pick(0, 0) })
+watch([shownRows, shownCols, () => props.version, () => props.tab.name], load, { immediate: true, flush: 'post' })
+watch(sel, x => emit('select', x), { immediate: true })
+watch(() => props.locked, on => { if (on) editing.value = null })
+
+const dark = ref(matchMedia('(prefers-color-scheme: dark)').matches)
+const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
+const here = computed(() => props.changes.filter(x => x.tab === props.tab.name))
+const changed = (r: number, c: number) => here.value.some(x => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2)
+const inside = (r: number, c: number) => { const x = sel.value; return r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2 }
+const single = computed(() => sel.value.r1 === sel.value.r2 && sel.value.c1 === sel.value.c2)
+
+function look(r: number, c: number) {
+  const v = cell(r, c), s = v.s ?? {}
+  const mark = changed(r, c), pickd = inside(r, c) && !single.value
+  const style: Record<string, string> = { left: `${lefts.value[c]}px`, width: `${width(c)}px` }
+  if (s.bold) style.fontWeight = '700'
+  if (s.italic) style.fontStyle = 'italic'
+  if (s.align) style.textAlign = s.align
+  if (!mark && !pickd) {
+    if (s.bg) { style.backgroundColor = s.bg; style.color = s.color ?? (light(s.bg) > 140 ? '#191a2c' : '#ffffff') }
+    // A dark text colour chosen for white paper would vanish on the dark sheet, and the reverse.
+    else if (s.color && !v.e && (dark.value ? light(s.color) > 90 : light(s.color) < 200)) style.color = s.color
+  }
+  return { style, class: { num: typeof v.v === 'number' && !s.align, err: v.e, changed: mark, in: pickd, active: r === anchor.r && c === anchor.c } }
+}
+const lang = navigator.language
+const shown = (r: number, c: number) => display(cell(r, c), lang)
+
+function pick(r: number, c: number, extend = false) {
+  focus.r = Math.min(Math.max(r, 0), rows.value - 1); focus.c = Math.min(Math.max(c, 0), cols.value - 1)
+  if (!extend) { anchor.r = focus.r; anchor.c = focus.c }
+}
+function reveal(r: number, c: number) {
+  const el = scroller.value
+  if (!el || c >= cols.value) return
+  const y = r * ROW, x = lefts.value[c]
+  if (y < el.scrollTop) el.scrollTop = y
+  else if (y + ROW * 2 > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW * 2 - el.clientHeight
+  if (x - HEAD < el.scrollLeft) el.scrollLeft = x - HEAD
+  else if (lefts.value[c + 1] > el.scrollLeft + el.clientWidth) el.scrollLeft = lefts.value[c + 1] - el.clientWidth
+}
+
+let dragging = false
+function down(e: PointerEvent, r: number, c: number) {
+  if (e.button !== 0) return
+  dragging = e.pointerType === 'mouse'
+  pick(r, c, e.shiftKey)
+}
+const over = (r: number, c: number) => { if (dragging) pick(r, c, true) }
+const up = () => { dragging = false }
+const usedRow = () => Math.max(props.tab.rows - 1, 0)
+const usedCol = () => Math.max(props.tab.cols - 1, 0)
+function pickCol(c: number, extend: boolean) { if (!extend) { anchor.r = 0; anchor.c = c } focus.r = usedRow(); focus.c = c }
+function pickRow(r: number, extend: boolean) { if (!extend) { anchor.r = r; anchor.c = 0 } focus.r = r; focus.c = usedCol() }
+
+async function edit(r: number, c: number) {
+  if (props.locked) return emit('error', 'Claude is still working. Wait for it to finish, or stop it.')
+  pick(r, c)
+  editing.value = { r, c, text: editable(cell(r, c)) }
+  await nextTick()
+  editor.value?.[0]?.focus({ preventScroll: true })
+  editor.value?.[0]?.select()
+}
+async function save(move = 0) {
+  const e = editing.value
+  if (!e) return
+  editing.value = null
+  scroller.value?.focus({ preventScroll: true })
+  if (e.text !== editable(cell(e.r, e.c))) {
+    try { await api('PUT', `/books/${props.book}/cell`, { tab: props.tab.name, r: e.r, c: e.c, text: typedNumber(e.text, lang) }) } catch (x) { emit('error', (x as Error).message) }
+  }
+  if (move) { pick(e.r + move, e.c); reveal(focus.r, focus.c) }
+}
+function cancel() { editing.value = null; scroller.value?.focus({ preventScroll: true }) }
+
+async function copy() {
+  const x = { ...sel.value, r2: Math.min(sel.value.r2, usedRow()), c2: Math.min(sel.value.c2, usedCol()) }
+  if (x.r2 < x.r1 || x.c2 < x.c1) return
+  try {
+    const { cells } = await api<{ cells: CellView[][] }>('GET', query(x))
+    await navigator.clipboard.writeText(cells.map(r => r.map(v => { const s = display(v, lang); return /[\t\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join('\t')).join('\n'))
+  } catch (e) { emit('error', `Could not copy: ${(e as Error).message}`) }
+}
+function key(e: KeyboardEvent) {
+  if (editing.value) return
+  const ctrl = e.ctrlKey || e.metaKey
+  const page = Math.max(1, Math.floor(view.h / ROW) - 2)
+  const moves: Record<string, [number, number]> = {
+    ArrowUp: [ctrl ? -focus.r : -1, 0], ArrowDown: [ctrl ? usedRow() - focus.r : 1, 0], ArrowLeft: [0, ctrl ? -focus.c : -1], ArrowRight: [0, ctrl ? usedCol() - focus.c : 1],
+    PageUp: [-page, 0], PageDown: [page, 0], Home: [ctrl ? -focus.r : 0, -focus.c], End: [ctrl ? usedRow() - focus.r : 0, usedCol() - focus.c],
+  }
+  const m = moves[e.key]
+  if (m) { pick(focus.r + m[0], focus.c + m[1], e.shiftKey); reveal(focus.r, focus.c) }
+  else if (e.key === 'Enter' || e.key === 'F2') void edit(anchor.r, anchor.c)
+  else if (ctrl && e.key.toLowerCase() === 'a') { anchor.r = anchor.c = 0; focus.r = usedRow(); focus.c = usedCol() }
+  else if (ctrl && e.key.toLowerCase() === 'c') void copy()
+  else return
+  e.preventDefault()
+}
+
+const measure = () => { const el = scroller.value!; view.top = el.scrollTop; view.left = el.scrollLeft; view.w = el.clientWidth; view.h = el.clientHeight }
+const scheme = matchMedia('(prefers-color-scheme: dark)')
+const onScheme = () => { dark.value = scheme.matches }
+let sizes: ResizeObserver
+onMounted(() => {
+  sizes = new ResizeObserver(measure)
+  sizes.observe(scroller.value!)
+  addEventListener('pointerup', up)
+  scheme.addEventListener('change', onScheme)
+})
+onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); scheme.removeEventListener('change', onScheme) })
+
+async function show(x: Rect) { await nextTick(); pick(x.r1, x.c1); reveal(x.r1, x.c1) }
+defineExpose({ show })
+</script>
+
+<template>
+  <div class="formula"><b>{{ rectName(sel) }}</b><span>{{ editable(cell(anchor.r, anchor.c)) }}</span></div>
+  <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
+    <div class="canvas" :style="{ width: `${total}px`, height: `${(rows + 1) * ROW}px` }">
+      <div class="heads" role="row">
+        <div class="corner" />
+        <div v-for="c in shownCols" :key="c" class="colhead" role="columnheader" :class="{ on: c >= sel.c1 && c <= sel.c2 }" :style="{ left: `${lefts[c]}px`, width: `${width(c)}px` }" @click="pickCol(c, $event.shiftKey)">{{ colName(c) }}</div>
+      </div>
+      <div v-for="r in shownRows" :key="r" class="line" role="row" :aria-rowindex="r + 1" :style="{ top: `${(r + 1) * ROW}px`, width: `${total}px` }">
+        <div class="rowhead" role="rowheader" :class="{ on: r >= sel.r1 && r <= sel.r2 }" @click="pickRow(r, $event.shiftKey)">{{ r + 1 }}</div>
+        <template v-for="c in shownCols" :key="c">
+          <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" class="celledit" :aria-label="`Edit ${cellName(r, c)}`" :style="{ left: `${lefts[c]}px`, width: `${Math.max(width(c), 220)}px` }"
+            @keydown.enter.prevent.stop="save(1)" @keydown.esc.stop="cancel" @keydown.tab.prevent="save()" @blur="save()">
+          <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)">{{ shown(r, c) }}</div>
+        </template>
+      </div>
+    </div>
+  </div>
+</template>

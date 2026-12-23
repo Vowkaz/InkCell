@@ -1,0 +1,38 @@
+# Sheets
+
+A spreadsheet app that runs on your computer and is edited by Claude. You select cells and ask; Claude makes the change, the changed cells turn yellow, and you can undo it.
+
+## Run it
+
+You need Node 22 or later and [Claude Code](https://claude.com/claude-code), installed and signed in.
+
+```sh
+npm install
+npm run dev
+```
+
+Open http://localhost:4680.
+
+## How it works
+
+- Each request runs your own `claude` command with your own login. The app holds no API key and removes `ANTHROPIC_*` variables from that process.
+- Claude can only use this app's spreadsheet tools. It has no shell, file or web access, and your hooks and plugins are off.
+- A request is saved whole or not at all. If it fails or you stop it, the workbook goes back to how it was.
+- Double-click a cell for a quick fix by hand.
+- Files: `.xlsx` and `.csv`, in and out. Images, charts, macros and merged cells are not kept.
+
+## Your data
+
+Workbooks are stored in `~/.local/share/sheets`, outside this folder. The server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. Claude Code also keeps its own local record of the conversations.
+
+`PORT` and `SHEETS_DATA` change the port and the data folder.
+
+## Development
+
+- `npm test` and `npm run typecheck`
+- `npm run probe` checks that your `claude` can edit a sheet (uses a little of your plan)
+- `design-system/project` holds the colours, type and components. After changing `tokens.json`, run `npx tsx scripts/tokens.ts`.
+
+## License
+
+GPL-3.0, because formulas use HyperFormula 3.5.0, which is GPLv3. Keep that version pinned: 4.x is proprietary.

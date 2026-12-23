@@ -1,0 +1,129 @@
+import fastifyMultipart from '@fastify/multipart'
+import fastifyStatic from '@fastify/static'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import Fastify, { type FastifyInstance } from 'fastify'
+import { existsSync, mkdirSync } from 'node:fs'
+import { join, parse, resolve } from 'node:path'
+import { z } from 'zod'
+import type { Rect } from '../shared/types.ts'
+import { Books, UserError } from './books.ts'
+import { loginStatus } from './claude.ts'
+import { exportCsv, exportXlsx, importCsv, importXlsx } from './files.ts'
+import { Store } from './store.ts'
+import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
+
+const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/
+const n = z.coerce.number().int().min(0)
+const Id = z.object({ id: z.coerce.number().int() })
+const Name = z.object({ name: z.string().trim().min(1).max(120) })
+const RectShape = z.object({ r1: n.max(MAX_ROWS - 1), c1: n.max(MAX_COLS - 1), r2: n.max(MAX_ROWS - 1), c2: n.max(MAX_COLS - 1) })
+const AskBody = z.object({
+  text: z.string().trim().min(1).max(20_000),
+  model: z.enum(['sonnet', 'opus', 'haiku']).default('sonnet'),
+  selection: z.object({ tab: z.string(), range: RectShape }).optional(),
+})
+
+export async function buildApp(dataDir: string): Promise<{ app: FastifyInstance; books: Books }> {
+  const cwd = join(resolve(dataDir), 'claude')
+  mkdirSync(cwd, { recursive: true })
+  const store = new Store(join(resolve(dataDir), 'sheets.db'))
+  const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
+  const books = new Books(store, cwd, token => {
+    const a = app.server.address()
+    return `http://127.0.0.1:${typeof a === 'object' && a ? a.port : 0}/mcp/${token}`
+  })
+  app.addHook('preClose', async () => { await books.shutdown() })
+  app.addHook('onClose', async () => { store.close() })
+
+  // Only this computer, and only this app's own page: blocks other websites from reaching it.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin
+    if (!LOCAL.test(req.headers.host ?? '') || (origin && origin !== `http://${req.headers.host}`)) return reply.code(403).send({ error: 'Not allowed.' })
+  })
+  app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
+    if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
+    const status = e instanceof UserError ? e.status : (e.statusCode ?? 500)
+    if (status >= 500) console.error(e)
+    return reply.code(status).send({ error: status >= 500 ? 'Something went wrong in the app.' : e.message })
+  })
+
+  await app.register(fastifyMultipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1 } })
+
+  app.get('/api/login', async () => ({ status: await loginStatus() }))
+  app.get('/api/books', async () => store.books())
+  app.post('/api/books', async req => ({ id: books.create(Name.parse(req.body).name, Workbook.empty(), 'Created') }))
+  app.patch('/api/books/:id', async (req, reply) => { books.rename(Id.parse(req.params).id, Name.parse(req.body).name); return reply.code(204).send() })
+  app.delete('/api/books/:id', async (req, reply) => { books.delete(Id.parse(req.params).id); return reply.code(204).send() })
+
+  app.post('/api/import', async req => {
+    const file = await req.file()
+    if (!file) throw new UserError('No file was sent.')
+    const data = await file.toBuffer()
+    const { name, ext } = parse(file.filename)
+    let made
+    try {
+      if (ext.toLowerCase() === '.xlsx') made = await importXlsx(data)
+      else if (['.csv', '.tsv', '.txt'].includes(ext.toLowerCase())) made = importCsv(data, name)
+    } catch (e) { throw new UserError((e as Error).message) }
+    if (!made) throw new UserError('Only .xlsx and .csv files can be opened.')
+    return { id: books.create(name.slice(0, 120) || 'Imported', made.snapshot, `Opened ${file.filename}`, made.warnings) }
+  })
+
+  app.get('/api/books/:id/export', async (req, reply) => {
+    const { id } = Id.parse(req.params)
+    const q = z.object({ format: z.enum(['xlsx', 'csv']), tab: z.string().optional() }).parse(req.query)
+    const snap = books.snapshot(id)
+    const name = store.book(id)!.name
+    const tab = q.tab ?? snap.tabs[0].name
+    if (!snap.tabs.some(t => t.name === tab)) throw new UserError('That tab does not exist.', 404)
+    const file = q.format === 'xlsx' ? `${name}.xlsx` : `${name} - ${tab}.csv`
+    reply.header('content-disposition', `attachment; filename="sheet.${q.format}"; filename*=UTF-8''${encodeURIComponent(file).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`)
+    if (q.format === 'csv') return reply.type('text/csv; charset=utf-8').send(exportCsv(snap, tab))
+    return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(await exportXlsx(snap))
+  })
+
+  app.get('/api/books/:id/cells', async req => {
+    const q = RectShape.extend({ tab: z.string() }).parse(req.query)
+    const x: Rect = q
+    if (x.r2 < x.r1 || x.c2 < x.c1 || (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1) > 50_000) throw new UserError('That range is not valid.')
+    try { return books.cells(Id.parse(req.params).id, q.tab, x) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
+  })
+
+  app.put('/api/books/:id/cell', async (req, reply) => {
+    const b = z.object({ tab: z.string(), r: n, c: n, text: z.string().max(32_767) }).parse(req.body)
+    const { id } = Id.parse(req.params)
+    try { books.setCell(id, b.tab, b.r, b.c, b.text) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message) }
+    return reply.code(204).send()
+  })
+  app.post('/api/books/:id/messages', async (req, reply) => { books.ask(Id.parse(req.params).id, AskBody.parse(req.body)); return reply.code(202).send() })
+  app.post('/api/books/:id/cancel', async (req, reply) => { books.cancel(Id.parse(req.params).id); return reply.code(202).send() })
+  app.post('/api/books/:id/revert', async (req, reply) => {
+    books.revert(Id.parse(req.params).id, z.object({ revision: z.number().int() }).parse(req.body).revision)
+    return reply.code(204).send()
+  })
+
+  app.get('/api/books/:id/events', (req, reply) => {
+    const { id } = Id.parse(req.params)
+    books.state(id)
+    reply.hijack()
+    reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    const stop = books.watch(id, e => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`))
+    const beat = setInterval(() => reply.raw.write(': ping\n\n'), 25_000)
+    reply.raw.on('close', () => { clearInterval(beat); stop() })
+  })
+
+  app.all('/mcp/:token', async (req, reply) => {
+    const mcp = books.tools((req.params as { token: string }).token)
+    if (!mcp) return reply.code(404).send({ error: 'This request has ended.' })
+    if (req.method !== 'POST') return reply.code(405).send()
+    reply.hijack()
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    reply.raw.on('close', () => { void mcp.close() })
+    await mcp.connect(transport)
+    await transport.handleRequest(req.raw, reply.raw, req.body)
+  })
+
+  const dist = resolve(import.meta.dirname, '../dist')
+  if (existsSync(dist)) await app.register(fastifyStatic, { root: dist })
+  return { app, books }
+}
