@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest'
+import type { Raw } from '../shared/types.ts'
+import { describe as describeBook } from '../server/context.ts'
+import { runScript } from '../server/sandbox.ts'
+import { Workbook } from '../server/workbook.ts'
+
+const book = (cells: Raw[][]) => { const w = new Workbook(Workbook.empty()); w.setCells('Sheet1', 'A1', cells); return w }
+const run = (cells: Raw[][], script: string, signal = new AbortController().signal) => runScript({ snapshot: book(cells).snapshot(), script }, signal)
+const DATA = [['Item', 'Cost', 'When'], ['a', 2, '2026-01-31'], ['b', 4, '2026-02-01']]
+
+it('covers the whole script API', async () => {
+  const out = await run(DATA, `
+    const s = sheet('sheet1')
+    log(s.name, s.rows, s.cols, s.get('A2:C2'), tabs(), find('b'), calc('=SUM(B:B)', 'Sheet1'))
+    s.set('D1', 'Double'); s.set('D2', '=B2*2'); s.fill('D2', 'D2:D' + s.rows); s.format('D1', { bold: true }); s.width('D', 90)
+    log(s.formulas('D3'), s.get('D3'))
+    s.sort('A2:D3', { column: 'B', descending: true }); s.insertRows(1, 2); s.deleteRows(1); s.insertColumns('A'); s.deleteColumns('A')
+    const t = addTab('New'); t.set('A1', [1, 2]); t.rename('Other'); t.set('A2', 3); t.clear('B1'); s.fill('A2:A3', 'C1', { sheet: 'Other', valuesOnly: true })
+    addTab('Gone').delete()`)
+  expect(out.error).toBeNull()
+  expect(out.report).toContain('Sheet1 3 3 [["a",2,"2026-01-31"]] [{"name":"Sheet1","rows":3,"cols":3}] [{"tab":"Sheet1","cell":"A3","value":"b"}] 6')
+  expect(out.report).toContain('[["=B3*2"]] [[8]]')
+  const w = new Workbook(out.snapshot)
+  expect(w.tabInfo().map(t => t.name)).toEqual(['Sheet1', 'Other'])
+  expect(w.view('Sheet1', w.range('Sheet1', 'A3:D3'))[0].map(c => c.v)).toEqual(['b', 4, 46054, 8])
+  expect(out.summary).toEqual(expect.arrayContaining(['Sorted A2:D3 in Sheet1', 'Inserted 2 rows in Sheet1', 'Deleted 1 row in Sheet1', 'Added tab New']))
+})
+
+it('gives scripts no way out', async () => {
+  const names = ['process', 'require', 'fetch', 'module', '__host', 'setTimeout', 'WebAssembly']
+  const out = await run([['x']], `log(${JSON.stringify(names)}.filter(n => typeof globalThis[n] !== 'undefined').length, typeof (0, eval)('typeof process'), Function('return typeof process')())`)
+  expect(out.error).toBeNull()
+  expect(out.report).toContain('0 string undefined')
+  expect((await run([['x']], 'import("fs")')).changed).toBe(false)
+})
+
+it('stops scripts on request', async () => {
+  const stop = new AbortController()
+  setTimeout(() => stop.abort(), 300)
+  const t = Date.now()
+  expect((await run([['x']], 'for (;;) {}', stop.signal)).error).toBe('Stopped.')
+  expect(Date.now() - t).toBeLessThan(5000)
+})
+
+it('explains mistakes with their line', async () => {
+  for (const [code, message] of [
+    ['\nsheet("Nope")', /no tab named "Nope".*line 2/], ['sheet("Sheet1").format("A1", { colour: "red" })', /colour/], ['sheet("Sheet1").set("A1", [[{}]])', /Cells take/],
+    ['let x = ;', /SyntaxError/], ['sheet("Sheet1").insertRows(0)', /from 1/],
+  ] as const) expect((await run([['x']], code)).error).toMatch(message)
+})
+
+it('reports overwritten cells and new formula errors', async () => {
+  const { report } = await run(DATA, 'sheet("Sheet1").set("B2", [[9], ["=1/0"]])')
+  expect(report).toMatch(/2 cells that already had content:\nSheet1!B2: 2 became 9/)
+  expect(report).toMatch(/before="0" after="1">\nSheet1!B3 #DIV\/0!/)
+})
+
+it('merges cell-by-cell writes into ranges, on 10,000 rows', async () => {
+  const out = await run([['h']], 'const s = sheet("Sheet1"); for (let r = 2; r <= 10001; r++) { s.set("A" + r, r); s.set("B" + r, "x" + r) }')
+  expect(out.error).toBeNull()
+  expect(out.changes).toEqual([{ tab: 'Sheet1', r1: 1, c1: 0, r2: 10000, c2: 1 }])
+}, 40_000)
+
+it('describes small tabs whole and large ones as a sample with a profile', () => {
+  expect(describeBook(book(DATA))).toContain('2\ta\t2\t2026-01-31')
+  const big = describeBook(book([['Id', 'Kind'], ...Array.from({ length: 5000 }, (_, i) => [i, i % 2 ? 'odd' : 'even'])]))
+  expect(big.length).toBeLessThan(5000)
+  expect(big).toMatch(/A: 5000 number; 0 to 4999[^]*B: 5000 text; only these values: "even", "odd"/)
+})

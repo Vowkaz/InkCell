@@ -37,12 +37,16 @@
 .line .rowhead { position: sticky; left: 0; z-index: 2; }
 .line .celledit { z-index: 1; }
 .scroller .cell { user-select: none; }
+.scroller .cell:has(.spill) { z-index: 1; overflow: visible; }
+.spill { display: block; width: max-content; padding-right: var(--space-2); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
 .examples { display: grid; justify-items: start; gap: var(--space-2); }
 .examples p { margin: 0 0 var(--space-1); }
 .examples button { padding: var(--space-1) 0; border: 0; background: none; color: var(--carbon); font-weight: 550; text-align: left; cursor: pointer; }
 .examples button:hover { text-decoration: underline; }
-.steps summary { cursor: pointer; }
+.script { font: 450 13px/18px var(--font-sans); color: var(--ink-soft); }
+.script summary { cursor: pointer; }
+.script pre { max-height: 260px; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); overflow: auto; background: var(--sheet); color: var(--ink); font: 13px/18px ui-monospace, Menlo, Consolas, monospace; }
 .ref { display: inline-flex; gap: var(--space-2); }
 
 dialog { width: min(560px, calc(100vw - 32px)); max-height: min(640px, calc(100dvh - 64px)); padding: 0; border: 0; border-radius: var(--radius-2); background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-float); }
@@ -61,3 +65,5 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 @media (max-width: 600px) { .topbar { padding: 0 var(--space-1); gap: 0; } .topbar .end { gap: 0; } .btn { padding: 0 var(--space-2); } }
 .btn-ref { border: 0; cursor: pointer; }
 .btn-ref:hover { text-decoration: line-through; }
+/* Numbers sit on the right, so the room on their left goes to the digits. */
+.scroller .cell.num { padding-left: 2px; }

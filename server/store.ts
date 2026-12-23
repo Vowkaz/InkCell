@@ -12,13 +12,15 @@ export class Store {
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('foreign_keys = ON')
     this.db.exec(`
-      CREATE TABLE IF NOT EXISTS books (id INTEGER PRIMARY KEY, name TEXT NOT NULL, session TEXT, note TEXT NOT NULL DEFAULT '', updated INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS books (id INTEGER PRIMARY KEY, name TEXT NOT NULL, updated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, book INTEGER NOT NULL REFERENCES books ON DELETE CASCADE,
         kind TEXT NOT NULL, label TEXT NOT NULL, changes TEXT NOT NULL, snapshot BLOB NOT NULL, created INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS revisions_book ON revisions (book, id);
       CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, book INTEGER NOT NULL REFERENCES books ON DELETE CASCADE,
         role TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER, steps TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS messages_book ON messages (book, id);`)
+    const columns = this.db.pragma('table_info(messages)') as { name: string }[]
+    if (!columns.some(c => c.name === 'script')) this.db.exec('ALTER TABLE messages ADD COLUMN script TEXT')
   }
 
   close() { this.db.close() }
@@ -27,8 +29,8 @@ export class Store {
     return this.db.prepare('SELECT id, name, updated AS updatedAt FROM books ORDER BY updated DESC').all() as BookInfo[]
   }
 
-  book(id: number): (BookInfo & { session: string | null; note: string }) | undefined {
-    return this.db.prepare('SELECT id, name, updated AS updatedAt, session, note FROM books WHERE id = ?').get(id) as never
+  book(id: number): BookInfo | undefined {
+    return this.db.prepare('SELECT id, name, updated AS updatedAt FROM books WHERE id = ?').get(id) as never
   }
 
   createBook(name: string, snap: Snapshot, label: string): number {
@@ -41,16 +43,12 @@ export class Store {
 
   renameBook(id: number, name: string) { this.db.prepare('UPDATE books SET name = ? WHERE id = ?').run(name, id) }
   deleteBook(id: number) { this.db.prepare('DELETE FROM books WHERE id = ?').run(id) }
-  setSession(id: number, session: string | null) { this.db.prepare('UPDATE books SET session = ? WHERE id = ?').run(session, id) }
-  /** Things that happened outside the conversation, told to Claude with the next request. */
-  setNote(id: number, note: string) { this.db.prepare('UPDATE books SET note = ? WHERE id = ?').run(note, id) }
-  addNote(id: number, line: string) { this.db.prepare('UPDATE books SET note = substr(note || ? || char(10), -2000) WHERE id = ?').run(line, id) }
 
   addRevision(book: number, kind: Revision['kind'], label: string, changes: Change[], snap: Snapshot): number {
     return this.db.transaction(() => {
       const now = Date.now()
       const id = Number(this.db.prepare('INSERT INTO revisions (book, kind, label, changes, snapshot, created) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(book, kind, label.slice(0, 200), JSON.stringify(changes.slice(0, 500)), gzipSync(JSON.stringify(snap), { level: 3 }), now).lastInsertRowid)
+        .run(book, kind, label.slice(0, 200), JSON.stringify(changes.slice(0, 2000)), gzipSync(JSON.stringify(snap), { level: 3 }), now).lastInsertRowid)
       this.db.prepare('DELETE FROM revisions WHERE book = ? AND id NOT IN (SELECT id FROM revisions WHERE book = ? ORDER BY id DESC LIMIT ?)').run(book, book, KEEP_REVISIONS)
       this.db.prepare('UPDATE books SET updated = ? WHERE id = ?').run(now, book)
       return id
@@ -68,13 +66,13 @@ export class Store {
     return row && JSON.parse(gunzipSync(row.snapshot).toString())
   }
 
-  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[] }) {
-    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, created) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), Date.now())
+  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[]; script?: string | null }) {
+    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, script, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), m.script ?? null, Date.now())
   }
 
   messages(book: number): Message[] {
-    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, created AS createdAt FROM messages WHERE book = ? ORDER BY id').all(book) as (Omit<Message, 'steps'> & { steps: string })[]
+    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, script, created AS createdAt FROM messages WHERE book = ? ORDER BY id').all(book) as (Omit<Message, 'steps'> & { steps: string })[]
     return rows.map(m => ({ ...m, steps: JSON.parse(m.steps) }))
   }
 }

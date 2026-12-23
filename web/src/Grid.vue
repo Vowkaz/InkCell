@@ -98,6 +98,14 @@ function look(r: number, c: number) {
   }
   return { style, class: { num: typeof v.v === 'number' && !s.align, err: v.e, changed: mark, in: pickd, active: r === anchor.r && c === anchor.c } }
 }
+/** Text runs over empty cells to its right, as in other spreadsheets. Returns the room it has, or 0 if it needs none. */
+function spill(r: number, c: number): number {
+  const v = cell(r, c)
+  if (typeof v.v !== 'string' || v.v.length < 8 || (v.s?.align && v.s.align !== 'left')) return 0
+  let end = c + 1
+  while (end < cols.value && end < c + 12 && cell(r, end).v === null) end++
+  return end > c + 1 ? lefts.value[end] - lefts.value[c] : 0
+}
 const lang = navigator.language
 const shown = (r: number, c: number) => display(cell(r, c), lang)
 
@@ -202,7 +210,7 @@ defineExpose({ show })
         <template v-for="c in shownCols" :key="c">
           <input v-if="editing?.r === r && editing.c === c" ref="editor" v-model="editing.text" class="celledit" :aria-label="`Edit ${cellName(r, c)}`" :style="{ left: `${lefts[c]}px`, width: `${Math.max(width(c), 220)}px` }"
             @keydown.enter.prevent.stop="save(1)" @keydown.esc.stop="cancel" @keydown.tab.prevent="save()" @blur="save()">
-          <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)">{{ shown(r, c) }}</div>
+          <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template></div>
         </template>
       </div>
     </div>

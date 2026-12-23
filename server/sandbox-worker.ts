@@ -1,0 +1,136 @@
+import { parentPort, workerData } from 'node:worker_threads'
+import { getQuickJS } from 'quickjs-emscripten'
+import { colIndex, rectName } from '../shared/a1.ts'
+import type { Change, Raw, Snapshot } from '../shared/types.ts'
+import { asData, table } from './context.ts'
+import type { Job, Outcome } from './sandbox.ts'
+import { PRELUDE } from './script-api.ts'
+import { Workbook } from './workbook.ts'
+
+const SCRIPT_MS = 30_000
+const MEMORY = 512 * 1024 * 1024
+
+const job = workerData as Job
+const wb = new Workbook(job.snapshot)
+const errorsBefore = wb.errors(0).count
+const actions = new Map<string, number>()
+const logs: string[] = []
+let replied: string | null = null
+let edits = 0
+
+const did = (label: string, n = 1) => { edits++; actions.set(label, (actions.get(label) ?? 0) + n) }
+const text = (v: unknown, what: string) => { if (typeof v !== 'string' || !v) throw new Error(`${what} must be text.`); return v }
+const whole = (v: unknown, what: string) => { if (!Number.isInteger(v) || (v as number) < 1) throw new Error(`${what} must be a whole number from 1.`); return v as number }
+const place = (axis: string, v: unknown) => (axis === 'rows' ? whole(v, 'The row') : /^[A-Za-z]{1,3}$/.test(String(v)) ? colIndex(String(v)) + 1 : whole(v, 'The column')) - 1
+const size = (name: string) => {
+  const t = wb.tabInfo().find(x => x.name.toLowerCase() === name.toLowerCase())
+  if (!t) throw new Error(`There is no tab named "${name}". Tabs: ${wb.tabInfo().map(x => x.name).join(', ')}.`)
+  return t
+}
+const STYLE: Record<string, (v: unknown) => boolean> = {
+  bold: v => typeof v === 'boolean', italic: v => typeof v === 'boolean', wrap: v => typeof v === 'boolean',
+  color: v => /^#[0-9a-f]{6}$/i.test(String(v)), bg: v => /^#[0-9a-f]{6}$/i.test(String(v)),
+  align: v => ['left', 'center', 'right'].includes(String(v)), numFmt: v => typeof v === 'string' && v.length <= 100,
+}
+function style(v: unknown) {
+  if (!v || typeof v !== 'object') throw new Error('format needs an object of properties.')
+  for (const [k, x] of Object.entries(v)) if (!STYLE[k] || (x !== null && !STYLE[k](x))) throw new Error(`"${k}: ${JSON.stringify(x)}" is not a valid format.`)
+  return v
+}
+function values(v: unknown): Raw[][] {
+  return (v as unknown[][]).map(row => {
+    if (!Array.isArray(row)) throw new Error('set needs a 2D array: every row must be an array.')
+    return row.map(x => { if (x !== null && typeof x === 'object') throw new Error('Cells take text, numbers, true/false or null.'); return x as Raw })
+  })
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const host: Record<string, (...a: any[]) => unknown> = {
+  open: name => size(text(name, 'The tab name')).name,
+  size: name => { const { rows, cols } = size(name); return { rows, cols } },
+  tabs: () => wb.tabInfo().map(({ name, rows, cols }) => ({ name, rows, cols })),
+  get: (t, r) => wb.view(t, wb.range(t, text(r, 'The range'))).map(row => row.map(asData)),
+  formulas: (t, r) => wb.view(t, wb.range(t, text(r, 'The range'))).map(row => row.map(c => c.f ?? null)),
+  set: (t, start, v) => { wb.setCells(t, text(start, 'The start cell'), values(v)); edits++ },
+  fill: (t, a, b, valuesOnly, to) => { wb.fill(t, text(a, 'The source'), text(b, 'The target'), valuesOnly, to); edits++ },
+  clear: (t, r, formats) => { wb.clear(t, text(r, 'The range'), formats); edits++ },
+  sort: (t, r, by) => { wb.sort(t, text(r, 'The range'), by); did(`Sorted ${r} in ${t}`) },
+  format: (t, r, s) => { wb.format(t, text(r, 'The range'), style(s) as never); edits++ },
+  width: (t, c, px) => { if (typeof px !== 'number') throw new Error('The width must be a number.'); wb.setWidth(t, text(c, 'The columns'), px); did(`Resized columns in ${t}`) },
+  insert: (t, axis, at, n) => { wb.insert(t, axis, place(axis, at), whole(n, 'The count')); did(`Inserted ${axis} in ${t}`, n) },
+  remove: (t, axis, at, n) => { wb.remove(t, axis, place(axis, at), whole(n, 'The count')); did(`Deleted ${axis} in ${t}`, n) },
+  addTab: name => { wb.addTab(text(name, 'The tab name')); did(`Added tab ${name}`) },
+  rename: (t, to) => { wb.renameTab(t, text(to, 'The tab name')); did(`Renamed tab ${t} to ${to}`) },
+  drop: t => { wb.deleteTab(t); did(`Deleted tab ${t}`) },
+  calc: (f, t) => wb.calculate(t ?? wb.tabInfo()[0].name, text(f, 'The formula')),
+  find: (q, t) => wb.search(text(q, 'The text'), t ?? undefined),
+  log: s => { if (logs.length < 200) logs.push(String(s).slice(0, 4000)) },
+  reply: s => { replied = String(s).slice(0, 4000) },
+}
+
+async function execute(script: string): Promise<string | null> {
+  const runtime = (await getQuickJS()).newRuntime()
+  runtime.setMemoryLimit(MEMORY)
+  runtime.setMaxStackSize(1024 * 1024)
+  const until = Date.now() + SCRIPT_MS
+  runtime.setInterruptHandler(() => Date.now() > until)
+  const vm = runtime.newContext()
+  vm.newFunction('__host', (name, args) => {
+    let out: unknown
+    try { out = { value: host[vm.getString(name)](...JSON.parse(vm.getString(args))) ?? null } } catch (e) { out = { error: (e as Error).message } }
+    return vm.newString(JSON.stringify(out))
+  }).consume(f => vm.setProp(vm.global, '__host', f))
+  const run = (code: string, file: string) => {
+    const r = vm.evalCode(code, file)
+    if (!r.error) { r.value.dispose(); return null }
+    const e = r.error.consume(h => vm.dump(h)) as { name?: string; message?: string; stack?: string } | string
+    if (typeof e === 'string') return e
+    if (e.message === 'interrupted') return `The script ran for more than ${SCRIPT_MS / 1000} seconds.`
+    const line = /script\.js:(\d+)/.exec(e.stack ?? '')?.[1]
+    return `${e.name}: ${e.message}${line ? ` (line ${line})` : ''}`
+  }
+  // The thread ends right after this, so the interpreter's memory goes with it.
+  return run(PRELUDE, 'prelude.js') ?? run(script, 'script.js')
+}
+
+function summarise(changes: Change[]): string[] {
+  const out = [...actions].map(([label, n]) => (/^(Inserted|Deleted) (rows|columns)/.test(label) ? label.replace(/ (row|column)s /, (_, w) => ` ${n} ${w}${n === 1 ? '' : 's'} `) : label))
+  for (const tab of new Set(changes.map(c => c.tab))) {
+    const ranges = changes.filter(c => c.tab === tab).map(rectName)
+    out.push(`Changed ${ranges.slice(0, 5).join(', ')}${ranges.length > 5 ? ` and ${ranges.length - 5} more ranges` : ''} in ${tab}`)
+  }
+  return out
+}
+
+/** Existing cells whose content was replaced. Not known once rows, columns or tabs have moved. */
+function overwritten(before: Snapshot, after: Snapshot, changes: Change[]): string {
+  if ([...actions.keys()].some(a => /^(Inserted|Deleted|Renamed|Sorted)/.test(a))) return 'Not compared, because cells moved.'
+  let count = 0
+  const list: string[] = []
+  for (const x of changes) {
+    const a = before.tabs.find(t => t.name === x.tab)?.cells
+    const b = after.tabs.find(t => t.name === x.tab)?.cells
+    for (let r = x.r1; a && r <= Math.min(x.r2, a.length - 1); r++) for (let c = x.c1; c <= x.c2; c++) {
+      const [p, q] = [a[r]?.[c] ?? null, b?.[r]?.[c] ?? null]
+      if (p === null || p === q) continue
+      if (++count <= 15) list.push(`${x.tab}!${rectName({ r1: r, c1: c, r2: r, c2: c })}: ${JSON.stringify(p)} became ${JSON.stringify(q)}`)
+    }
+  }
+  return count ? `${count} cells that already had content:\n${list.join('\n')}` : 'None.'
+}
+
+const error = await execute(job.script)
+const changes = wb.takeChanges()
+const snapshot = wb.snapshot()
+const summary = summarise(changes)
+const errors = wb.errors()
+const shown = changes.slice(0, 12).map(x => `${x.tab}!${rectName(x)}\n${table(wb, x.tab, { ...x, c2: Math.min(x.c2, x.c1 + 29) }, 10, 3)}`)
+const report = [
+  `<done>\n${summary.join('\n') || 'Nothing changed.'}\n</done>`,
+  `<overwritten>\n${overwritten(job.snapshot, snapshot, changes)}\n</overwritten>`,
+  `<formula_errors before="${errorsBefore}" after="${errors.count}">\n${errors.list.join('\n')}\n</formula_errors>`,
+  ...(shown.length ? [`<changed_cells>\n${shown.join('\n\n')}${changes.length > 12 ? `\n\n(${changes.length - 12} more ranges)` : ''}\n</changed_cells>`] : []),
+  ...(logs.length ? [`<log>\n${logs.join('\n').slice(0, 40_000)}\n</log>`] : []),
+].join('\n')
+const outcome: Outcome = { error, changed: edits > 0, snapshot, changes, summary, report, reply: replied }
+parentPort!.postMessage(outcome)

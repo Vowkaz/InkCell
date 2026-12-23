@@ -1,6 +1,13 @@
 # Sheets
 
-Planilha local editada pelo Claude: a pessoa pede no chat, o Claude altera a planilha por ferramentas MCP, e cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe só para corrigir uma célula por vez.
+Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe só para corrigir uma célula por vez.
+
+## Os dois passos de um pedido
+
+1. **Escrever:** o Claude recebe o pedido e o contexto da planilha (`server/context.ts`) e responde só com um script.
+2. **Conferir:** o app roda o script numa cópia, isolado, e devolve ao Claude o que mudou, o que foi sobrescrito e os erros de fórmula. Ele responde `OK` ou manda o script corrigido, que roda de novo a partir do original, até 4 vezes.
+
+A conversa é mínima de propósito: a resposta é "Done." com a lista do que mudou, montada pelo app. O Claude só escreve texto (`reply`) quando o pedido não muda nada, como uma pergunta.
 
 ## Licença: GPL-3.0
 
@@ -16,7 +23,8 @@ Planilha local editada pelo Claude: a pessoa pede no chat, o Claude altera a pla
 | Ambiente | Node 22+, npm, módulos ES, TypeScript (rodado com `tsx`) |
 | Servidor | Fastify 5, com `@fastify/static` e `@fastify/multipart` |
 | Claude | o comando `claude` instalado, com o login da própria pessoa |
-| Ferramentas do Claude | `@modelcontextprotocol/sdk` por HTTP, com `zod` |
+| Execução dos scripts | `quickjs-emscripten`, dentro de um worker |
+| Validação das rotas | `zod` |
 | Banco | SQLite com `better-sqlite3` |
 | Fórmulas | `hyperformula` 3.5.0 |
 | Formatos de número | `numfmt`, com códigos do Excel |
@@ -40,7 +48,10 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Onde fica cada coisa
 
 - `server/workbook.ts`: a planilha em memória. O HyperFormula guarda o conteúdo; estilos e larguras ficam ao lado.
-- `server/tools.ts`: ferramentas e instruções que o Claude recebe
+- `server/agent.ts`: os dois passos e as instruções que o Claude recebe
+- `server/context.ts`: como a planilha é descrita para ele
+- `server/script-api.ts`: a API dos scripts e a documentação dela, que vai no prompt
+- `server/sandbox.ts`, `server/sandbox-worker.ts`: execução isolada e relatório para a conferência
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
@@ -51,10 +62,11 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Regras que não podem quebrar
 
 - **Assinatura, não API:** nunca use chave de API nem o SDK da Anthropic. `claudeEnv` tira `ANTHROPIC_*` do processo. Não use `--bare`, que ignora o login.
-- **O Claude só tem as ferramentas da planilha:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
-- **Pedido inteiro ou nada:** se falhar ou for parado, a planilha volta à última revisão. Toda ferramenta que altera chama `onEdit`.
+- **O Claude não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
+- **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
+- **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
-- **Só este computador:** o servidor escuta em `127.0.0.1` e recusa outros `Host` e `Origin`. O endereço MCP usa um token por pedido.
+- **Só este computador:** o servidor escuta em `127.0.0.1` e recusa outros `Host` e `Origin`.
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
 - Um pedido por planilha de cada vez.
 
@@ -69,7 +81,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Testes
 
 - Nos testes, `test/fake-claude.mjs` faz o papel do `claude`; eles não gastam o plano.
-- Ferramenta ou operação nova na planilha precisa de teste em `test/workbook.test.ts`; fluxo de pedido, em `test/app.test.ts`.
+- Operação nova na planilha precisa de teste em `test/workbook.test.ts`; função nova para os scripts, em `test/sandbox.test.ts` e no `API_DOC`; fluxo de pedido, em `test/app.test.ts`.
 - Mudança em importação ou exportação precisa de teste de ida e volta em `test/files.test.ts`.
 
 ## Commits

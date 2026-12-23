@@ -33,6 +33,7 @@ const turns = computed(() => {
 const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
 const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
 
+const phases = { writing: 'Writing the script', running: 'Running it on a copy', checking: 'Checking the result', fixing: 'Correcting the script' }
 const examples = ['Create a monthly budget with income, expenses and a balance', 'Add a total row at the bottom and format it in bold', 'Find rows that look duplicated and mark them in a new column']
 const box = useTemplateRef('box')
 const talk = useTemplateRef('talk')
@@ -45,7 +46,7 @@ function example(s: string) { text.value = s; box.value?.focus() }
 
 let pinned = true
 const onScroll = () => { const el = talk.value!; pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
-watch(() => [props.state.messages.length, props.state.turn?.text, props.state.turn?.steps.length], async (now, old) => {
+watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, old) => {
   if (now[0] !== old?.[0]) pinned = true
   await nextTick()
   if (pinned && talk.value) talk.value.scrollTop = talk.value.scrollHeight
@@ -58,21 +59,15 @@ watch(() => [props.state.messages.length, props.state.turn?.text, props.state.tu
       <LoginNotice />
       <section v-for="t in turns" :key="t.key" class="request">
         <p v-if="t.asked" class="asked">{{ t.asked.text }}</p>
-        <template v-if="isLive(t)">
-          <ul class="steps"><li v-for="(s, i) in state.turn!.steps.slice(-6)" :key="i">{{ s }}</li></ul>
-          <p v-if="state.turn!.text" class="answer">{{ state.turn!.text }}</p>
-          <div class="working" role="status">Claude is working</div>
-        </template>
+        <div v-if="isLive(t)" class="working" role="status">{{ phases[state.turn!.phase] }}</div>
         <template v-else-if="t.answer">
-          <template v-if="t.answer.steps.length">
-            <ul v-if="t.answer.steps.length <= 4" class="steps"><li v-for="(s, i) in t.answer.steps" :key="i">{{ s }}</li></ul>
-            <details v-else class="steps"><summary>{{ t.answer.steps.length }} steps</summary><ul class="steps"><li v-for="(s, i) in t.answer.steps" :key="i">{{ s }}</li></ul></details>
-          </template>
           <p class="answer" :class="{ failed: t.answer.status === 'error' }">{{ t.answer.text }}</p>
+          <ul v-if="t.answer.steps.length" class="steps"><li v-for="(s, i) in t.answer.steps" :key="i">{{ s }}</li></ul>
           <div v-if="t.revision" class="result">
             <button v-if="t.cells" class="mark" @click="emit('show', t.revision)">{{ t.cells.toLocaleString() }} {{ t.cells === 1 ? 'cell' : 'cells' }} changed</button>
             <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', t.revision.id)">{{ t.revision.id === lastRevision ? 'Undo' : 'Go back to before this' }}</button>
           </div>
+          <details v-if="t.answer.script" class="script"><summary>Script</summary><pre tabindex="0">{{ t.answer.script }}</pre></details>
         </template>
       </section>
       <div v-if="!turns.length" class="examples">

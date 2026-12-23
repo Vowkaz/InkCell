@@ -38,7 +38,7 @@ Células alteradas aparecem amarelas de imediato, sem piscar. Só o indicador de
 
 A interface é em inglês; o Claude responde na língua de quem pede.
 
-- Diga o que aconteceu e onde: "Wrote C2:C240 in Sales", não "Operation completed".
+- Diga o que aconteceu e onde: "Changed C2:C240 in Sales", não "Operation completed".
 - O botão tem o mesmo nome do começo ao fim: "Undo" gera "Undid: …" no histórico.
 - Um erro diz o que fazer: "Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again."
 - Uma tela vazia convida a agir, com um exemplo de pedido real.

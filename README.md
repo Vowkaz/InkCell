@@ -15,9 +15,12 @@ Open http://localhost:4680.
 
 ## How it works
 
-- Each request runs your own `claude` command with your own login. The app holds no API key and removes `ANTHROPIC_*` variables from that process.
-- Claude can only use this app's spreadsheet tools. It has no shell, file or web access, and your hooks and plugins are off.
-- A request is saved whole or not at all. If it fails or you stop it, the workbook goes back to how it was.
+- **Step 1, write:** Claude gets your request and the workbook, and answers with a script.
+- **Step 2, check:** the app runs the script on a copy and shows Claude the result. If it is wrong, Claude corrects the script and it runs again from the original, up to 4 times.
+- You see "Done." and what changed. The script is there to open if you want it.
+- Requests run your own `claude` command with your own login. The app holds no API key and removes `ANTHROPIC_*` variables from that process.
+- Claude has no tools, and your hooks and plugins are off. Scripts run in an isolated interpreter (QuickJS) that only reaches the workbook: no files, network or shell.
+- A request is saved whole or not at all. If it fails or you stop it, the workbook stays as it was.
 - Double-click a cell for a quick fix by hand.
 - Files: `.xlsx` and `.csv`, in and out. Images, charts, macros and merged cells are not kept.
 

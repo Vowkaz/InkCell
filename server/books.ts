@@ -1,14 +1,12 @@
-import { randomUUID } from 'node:crypto'
-import { cellName, rectName } from '../shared/a1.ts'
-import type { BookState, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
-import { runClaude } from './claude.ts'
+import { cellName } from '../shared/a1.ts'
+import type { BookState, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
+import { perform } from './agent.ts'
 import type { Store } from './store.ts'
-import { buildTools, SYSTEM } from './tools.ts'
 import { Workbook } from './workbook.ts'
 
 export class UserError extends Error { constructor(message: string, readonly status = 400) { super(message) } }
 
-interface Turn extends TurnState { token: string; abort: AbortController; edits: number; done: Promise<void> }
+interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
 interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void> }
 
 export interface Ask { text: string; model: string; selection?: { tab: string; range: Rect } }
@@ -18,7 +16,7 @@ export class Books {
   private open = new Map<number, Open>()
   private version = Date.now()
 
-  constructor(readonly store: Store, private cwd: string, private mcpUrl: (token: string) => string) {}
+  constructor(readonly store: Store, private cwd: string) {}
 
   private get(id: number): Open {
     let o = this.open.get(id)
@@ -41,7 +39,7 @@ export class Books {
     const o = this.get(id)
     const { name, updatedAt } = this.store.book(id)!
     return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo(), messages: this.store.messages(id), revisions: this.store.revisions(id),
-      turn: o.turn && { text: o.turn.text, steps: o.turn.steps } }
+      turn: o.turn && { phase: o.turn.phase } }
   }
 
   watch(id: number, fn: (e: ServerEvent) => void): () => void {
@@ -78,7 +76,6 @@ export class Books {
     else if (/^(true|false)$/i.test(text)) value = text.toLowerCase() === 'true'
     o.wb.setCells(tab, at, [[value]])
     this.store.addRevision(id, 'manual', `Edited ${at} in ${tab}`, o.wb.takeChanges(), o.wb.snapshot())
-    this.store.addNote(id, `The user edited ${tab}!${at} by hand.`)
     this.publish(id)
   }
 
@@ -89,7 +86,6 @@ export class Books {
     const snap = target && this.store.snapshot(id, revision)
     if (!snap) throw new UserError('That version is no longer available.', 404)
     this.store.addRevision(id, 'undo', `Undid: ${target.label}`, [], snap)
-    this.store.addNote(id, `The user undid this change, and everything after it: "${target.label}".`)
     this.reload(id)
     this.publish(id)
   }
@@ -97,11 +93,11 @@ export class Books {
   ask(id: number, ask: Ask) {
     const o = this.idle(id)
     this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null })
-    const turn: Turn = { token: randomUUID(), abort: new AbortController(), text: '', steps: [], edits: 0, done: Promise.resolve() }
+    const turn: Turn = { abort: new AbortController(), phase: 'writing', done: Promise.resolve() }
     o.turn = turn
     turn.done = this.run(id, o, turn, ask).catch(e => {
       console.error(e)
-      this.fail(id, o, 'error', 'Something went wrong in the app. No changes were kept.')
+      this.answer(id, o, { text: 'Something went wrong in the app. No changes were kept.', status: 'error' })
     })
     this.publish(id)
   }
@@ -115,65 +111,24 @@ export class Books {
     await Promise.all(turns.map(t => t.done))
   }
 
-  /** The tools for a running request, found by its one-time token. */
-  tools(token: string) {
-    for (const o of this.open.values()) {
-      const turn = o.turn
-      if (turn?.token !== token || turn.abort.signal.aborted) continue
-      return buildTools(() => {
-        if (o.turn !== turn || turn.abort.signal.aborted) throw new Error('This request was stopped.')
-        return o.wb
-      }, label => {
-        turn.edits++
-        turn.steps.push(label)
-        o.version = ++this.version
-        this.send(o, { type: 'step', label, version: o.version, tabs: o.wb.tabInfo() })
-      })
-    }
-    return null
-  }
-
+  /** Works on a copy. The open workbook only changes once the result has been checked. */
   private async run(id: number, o: Open, turn: Turn, ask: Ask) {
-    const book = this.store.book(id)!
-    const run = (session: string | null) => runClaude({
-      prompt: this.prompt(o.wb, ask, book.note), system: SYSTEM, model: ask.model, session, cwd: this.cwd,
-      mcpUrl: this.mcpUrl(turn.token), signal: turn.abort.signal,
-      onText: text => { turn.text += text; this.send(o, { type: 'text', text }) },
+    const res = await perform({
+      ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, signal: turn.abort.signal,
+      onPhase: phase => { turn.phase = phase; this.send(o, { type: 'phase', phase }) },
     })
-    let res = await run(book.session)
-    if (res.sessionLost && !turn.abort.signal.aborted && !turn.edits) res = await run(null)
-
-    if (turn.abort.signal.aborted) {
-      if (res.session) this.store.setSession(id, res.session)
-      this.store.addNote(id, 'The user stopped your previous request. All of its changes were rolled back.')
-      return this.fail(id, o, 'cancelled', 'Stopped. No changes were kept.')
-    }
-    if (res.error) {
-      if (turn.edits) this.store.addNote(id, 'Your previous request failed. All of its changes were rolled back.')
-      return this.fail(id, o, 'error', turn.edits ? `${res.error}\n\nNo changes were kept.` : res.error)
-    }
-    this.store.setSession(id, res.session)
-    this.store.setNote(id, '')
-    const changes = o.wb.takeChanges()
-    const revisionId = turn.edits ? this.store.addRevision(id, 'claude', ask.text, changes, o.wb.snapshot()) : null
-    this.store.addMessage(id, { role: 'claude', text: turn.text.trim() || 'Done.', status: 'ok', revisionId, steps: turn.steps })
-    o.turn = null
-    this.publish(id)
+    if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled' })
+    if ('error' in res) return this.answer(id, o, { text: res.error, status: 'error', script: res.script })
+    if (!res.snapshot) return this.answer(id, o, { text: res.reply, status: 'ok', script: res.script })
+    const revisionId = this.store.addRevision(id, 'claude', ask.text, res.changes, res.snapshot)
+    this.reload(id)
+    this.answer(id, o, { text: 'Done.', status: 'ok', revisionId, steps: res.summary, script: res.script })
   }
 
-  private fail(id: number, o: Open, status: 'cancelled' | 'error', text: string) {
-    const edited = !!o.turn?.edits
+  private answer(id: number, o: Open, m: { text: string; status: Message['status']; revisionId?: number; steps?: string[]; script?: string }) {
     o.turn = null
-    if (edited) this.reload(id)
-    this.store.addMessage(id, { role: 'claude', text, status, revisionId: null })
+    this.store.addMessage(id, { role: 'claude', revisionId: null, ...m })
     this.publish(id)
-  }
-
-  private prompt(wb: Workbook, ask: Ask, note: string): string {
-    const lines = ['<workbook>', ...wb.tabInfo().map(t => `${t.name}: ${t.rows} rows, ${t.cols} columns`), '</workbook>']
-    if (ask.selection) lines.push(`<selection>${ask.selection.tab}!${rectName(ask.selection.range)}</selection>`)
-    if (note.trim()) lines.push('<since_last_request>', note.trim(), '</since_last_request>')
-    return [...lines, '', ask.text].join('\n')
   }
 
   private reload(id: number) {

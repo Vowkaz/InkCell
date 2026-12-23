@@ -1,6 +1,5 @@
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, parse, resolve } from 'node:path'
@@ -28,10 +27,7 @@ export async function buildApp(dataDir: string): Promise<{ app: FastifyInstance;
   mkdirSync(cwd, { recursive: true })
   const store = new Store(join(resolve(dataDir), 'sheets.db'))
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
-  const books = new Books(store, cwd, token => {
-    const a = app.server.address()
-    return `http://127.0.0.1:${typeof a === 'object' && a ? a.port : 0}/mcp/${token}`
-  })
+  const books = new Books(store, cwd)
   app.addHook('preClose', async () => { await books.shutdown() })
   app.addHook('onClose', async () => { store.close() })
 
@@ -110,17 +106,6 @@ export async function buildApp(dataDir: string): Promise<{ app: FastifyInstance;
     const stop = books.watch(id, e => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`))
     const beat = setInterval(() => reply.raw.write(': ping\n\n'), 25_000)
     reply.raw.on('close', () => { clearInterval(beat); stop() })
-  })
-
-  app.all('/mcp/:token', async (req, reply) => {
-    const mcp = books.tools((req.params as { token: string }).token)
-    if (!mcp) return reply.code(404).send({ error: 'This request has ended.' })
-    if (req.method !== 'POST') return reply.code(405).send()
-    reply.hijack()
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-    reply.raw.on('close', () => { void mcp.close() })
-    await mcp.connect(transport)
-    await transport.handleRequest(req.raw, reply.raw, req.body)
   })
 
   const dist = resolve(import.meta.dirname, '../dist')

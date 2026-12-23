@@ -1,44 +1,21 @@
-// Proves the installed `claude` CLI can edit a sheet through one MCP tool, on the subscription login.
-import http from 'node:http'
-import { spawn } from 'node:child_process'
+// Checks that the installed `claude` can edit a sheet in two steps, on the subscription login.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { z } from 'zod'
+import { perform } from '../server/agent.ts'
+import { Workbook } from '../server/workbook.ts'
 
-const cells: Record<string, string> = { A1: 'Price', A2: '100' }
-const srv = http.createServer(async (req, res) => {
-  const mcp = new McpServer({ name: 'sheets', version: '0.1.0' })
-  mcp.registerTool('set_cell', { description: 'Set one cell', inputSchema: { cell: z.string(), value: z.string() } }, async ({ cell, value }) => {
-    cells[cell] = value
-    return { content: [{ type: 'text', text: 'ok' }] }
-  })
-  const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
-  await mcp.connect(t)
-  await t.handleRequest(req, res)
+const wb = new Workbook(Workbook.empty())
+wb.setCells('Sheet1', 'A1', [['Item', 'Price'], ['Pen', 100], ['Paper', 50]])
+const started = Date.now()
+const res = await perform({
+  text: process.argv[2] ?? 'Add a column with the price plus 10%', model: 'sonnet', snapshot: wb.snapshot(), history: [],
+  cwd: mkdtempSync(join(tmpdir(), 'sheets-probe-')), signal: new AbortController().signal, onPhase: p => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${p}`),
 })
-srv.listen(0, '127.0.0.1', () => {
-  const port = (srv.address() as { port: number }).port
-  const env = { ...process.env }
-  for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDECODE$|CLAUDE_CODE_)/.test(k)) delete env[k]
-  const p = spawn('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '', '--strict-mcp-config',
-    '--mcp-config', JSON.stringify({ mcpServers: { sheets: { type: 'http', url: `http://127.0.0.1:${port}/` } } }),
-    '--allowedTools', 'mcp__sheets', '--setting-sources', '', '--disable-slash-commands', '--model', 'sonnet',
-    '--system-prompt', 'You edit a spreadsheet with your tools.'], { env, cwd: mkdtempSync(join(tmpdir(), 'sheets-probe-')), stdio: ['pipe', 'pipe', 'inherit'] })
-  p.stdin.end('A1 is "Price", A2 is 100. Put the header "With margin" in B1 and a formula adding 10% in B2.')
-  let out = ''
-  p.stdout.on('data', d => (out += d))
-  p.on('close', code => {
-    for (const l of out.split('\n').filter(Boolean)) {
-      const m = JSON.parse(l)
-      if (m.type === 'system' && m.subtype === 'init') console.log('init', JSON.stringify({ tools: m.tools, mcp: m.mcp_servers, apiKeySource: m.apiKeySource, plugins: m.plugins, skills: m.skills, model: m.model }))
-      else if (m.type === 'result') console.log('result', JSON.stringify(m).slice(0, 900))
-      else if (m.type !== 'stream_event') console.log(m.type, JSON.stringify(m).slice(0, 260))
-    }
-    console.log('exit', code, cells)
-    srv.close()
-    process.exit(cells.B2?.startsWith('=') ? 0 : 1)
-  })
-})
+console.log(`${((Date.now() - started) / 1000).toFixed(1)}s end`)
+console.log(res.script)
+if (res.snapshot) {
+  const out = new Workbook(res.snapshot)
+  console.log(res.summary, out.view('Sheet1', out.range('Sheet1', 'A1:D4')).map(r => r.map(c => c.v)))
+} else console.log(res)
+process.exit('error' in res ? 1 : 0)

@@ -85,7 +85,7 @@ describe('structure', () => {
     w.insert(T, 'rows', 1, 2)
     expect(w.view(T, w.range(T, 'A5'))[0][0]).toMatchObject({ v: 31, f: '=SUM(A1:A4)' })
     expect(w.view(T, w.range(T, 'A4'))[0][0].s).toEqual({ bold: true })
-    expect(w.takeChanges()[0]).toMatchObject({ r1: 3, r2: 3 })
+    expect(w.takeChanges()).toContainEqual({ tab: T, r1: 3, c1: 0, r2: 3, c2: 0 })
     w.insert(T, 'columns', 0, 1)
     expect(w.tabInfo()[0].widths).toEqual({ 2: 200 })
   })

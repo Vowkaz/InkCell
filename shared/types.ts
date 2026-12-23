@@ -39,7 +39,9 @@ export interface Message {
   text: string
   status: 'ok' | 'cancelled' | 'error'
   revisionId: number | null
+  /** What changed, one line each. */
   steps: string[]
+  script: string | null
   createdAt: number
 }
 
@@ -53,9 +55,9 @@ export interface BookState extends BookInfo {
   turn: TurnState | null
 }
 
-export interface TurnState { text: string; steps: string[] }
+export type Phase = 'writing' | 'running' | 'checking' | 'fixing'
+export interface TurnState { phase: Phase }
 
 export type ServerEvent =
   | { type: 'state'; state: BookState }
-  | { type: 'text'; text: string }
-  | { type: 'step'; label: string; version: number; tabs: TabInfo[] }
+  | { type: 'phase'; phase: Phase }

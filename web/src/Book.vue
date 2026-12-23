@@ -36,8 +36,7 @@ onMounted(() => {
     const e = JSON.parse(m.data) as ServerEvent
     if (e.type === 'state') state.value = e.state
     else if (!state.value?.turn) return
-    else if (e.type === 'text') state.value.turn.text += e.text
-    else { state.value.turn.steps.push(e.label); state.value.tabs = e.tabs; state.value.version = e.version }
+    else state.value.turn.phase = e.phase
     // Follow a renamed tab by position; fall back to the first if it is gone.
     const tabs = state.value!.tabs
     if (!tabs.some(t => t.name === tabName.value)) tabName.value = (tabs[index] ?? tabs[0]).name

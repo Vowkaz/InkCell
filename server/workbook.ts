@@ -23,6 +23,29 @@ export function keepsAsText(s: string): boolean {
   return /^0\d+$/.test(s) || /^\d{16,}$/.test(s) || /^\+\d+$/.test(s)
 }
 
+/** Grows `a` to cover `b` when together they form one rectangle. */
+function join(a: Rect, b: Rect): boolean {
+  const rows = a.r1 === b.r1 && a.r2 === b.r2 && b.c1 <= a.c2 + 1 && b.c2 >= a.c1 - 1
+  const cols = a.c1 === b.c1 && a.c2 === b.c2 && b.r1 <= a.r2 + 1 && b.r2 >= a.r1 - 1
+  const within = b.r1 >= a.r1 && b.r2 <= a.r2 && b.c1 >= a.c1 && b.c2 <= a.c2
+  if (!rows && !cols && !within) return false
+  a.r1 = Math.min(a.r1, b.r1); a.r2 = Math.max(a.r2, b.r2); a.c1 = Math.min(a.c1, b.c1); a.c2 = Math.max(a.c2, b.c2)
+  return true
+}
+
+function coalesce(list: Change[]): Change[] {
+  let out = list.map(x => ({ ...x }))
+  for (const order of [(a: Change, b: Change) => a.r1 - b.r1 || a.r2 - b.r2 || a.c1 - b.c1, (a: Change, b: Change) => a.c1 - b.c1 || a.c2 - b.c2 || a.r1 - b.r1]) {
+    const next: Change[] = []
+    for (const x of out.sort((a, b) => a.tab.localeCompare(b.tab) || order(a, b))) {
+      const last = next.at(-1)
+      if (!(last?.tab === x.tab && join(last, x))) next.push(x)
+    }
+    out = next
+  }
+  return out.sort((a, b) => a.tab.localeCompare(b.tab) || a.c1 - b.c1 || a.r1 - b.r1)
+}
+
 /** A workbook in memory. HyperFormula owns cell contents; styles and widths live beside it. */
 export class Workbook {
   private hf: HyperFormula
@@ -74,9 +97,24 @@ export class Workbook {
 
   /** Ranges changed since the last call, in current coordinates. */
   takeChanges(): Change[] {
-    const out = this.touched
+    const out = coalesce(this.touched)
     this.touched = []
     return out
+  }
+
+  /** Every cell that shows an error, up to a limit, and how many there are. */
+  errors(limit = 20): { count: number; list: string[] } {
+    let count = 0
+    const list: string[] = []
+    for (const t of this.tabs) {
+      const { height, width } = this.hf.getSheetDimensions(t.id)
+      for (let r = 0; r < height; r++) for (let c = 0; c < width; c++) {
+        const at = { sheet: t.id, row: r, col: c }
+        const v = this.hf.getCellValue(at)
+        if (v instanceof DetailedCellError && ++count <= limit) list.push(`${t.name}!${cellName(r, c)} ${v.value} (${this.hf.getCellFormula(at) ?? ''})`)
+      }
+    }
+    return { count, list }
   }
 
   range(tab: string, text: string): Rect { return this.parse(this.tab(tab), text) }
@@ -373,7 +411,12 @@ export class Workbook {
     return out
   }
 
-  private touch(t: Tab, x: Rect) { this.touched.push({ tab: t.name, r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2 }) }
+  private touch(t: Tab, x: Rect) {
+    const last = this.touched.at(-1)
+    // Cell-by-cell loops would otherwise record thousands of single cells.
+    if (last?.tab === t.name && join(last, x)) return
+    this.touched.push({ tab: t.name, r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2 })
+  }
 
   private shiftWidths(w: Record<number, number>, move: (c: number) => number) {
     const out: Record<number, number> = {}
