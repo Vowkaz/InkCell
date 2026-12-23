@@ -1,3 +1,7 @@
 node_modules/
 dist/
 data/
+docs/superpowers/
+.env
+.env.*
+*.log
