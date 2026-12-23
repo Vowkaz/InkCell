@@ -3,8 +3,8 @@ import { computed, onMounted, onUnmounted, reactive, type Ref, ref } from 'vue'
 type Point = { x: number; y: number }
 type Size = { w: number; h: number }
 const GAP = 8
-/** Where the window starts: the bottom right corner, clear of the scrollbars and the tabs. */
-const CORNER = { x: 24, y: 64 }
+/** Where the window starts: the bottom right corner, clear of the scrollbars, the tabs and the settings. */
+const CORNER = { x: 24, y: 104 }
 
 /** Keeps the whole window on the screen, whatever its size is now. */
 export function place(at: Point | null, size: { w: number; h: number }, screen: { w: number; h: number }): Point {

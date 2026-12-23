@@ -15,13 +15,23 @@ export function claudeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.Process
 
 export type Login = 'ready' | 'signed-out' | 'missing'
 
-export function loginStatus(): Promise<Login> {
+/** Whose Claude account is in use, and whether there is one. */
+export function loginStatus(): Promise<{ status: Login; account?: { email: string; plan: string } }> {
   return new Promise(resolve => {
     execFile(claudeCommand(), ['auth', 'status'], { env: claudeEnv(), timeout: 15_000 }, (err, stdout) => {
-      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return resolve('missing')
-      try { resolve(JSON.parse(stdout).loggedIn ? 'ready' : 'signed-out') } catch { resolve('signed-out') }
+      if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return resolve({ status: 'missing' })
+      try {
+        const { loggedIn, email, subscriptionType } = JSON.parse(stdout)
+        resolve(loggedIn ? { status: 'ready', account: { email: String(email ?? ''), plan: String(subscriptionType ?? '') } } : { status: 'signed-out' })
+      } catch { resolve({ status: 'signed-out' }) }
     })
   })
+}
+
+/** Signs out Claude Code itself, so also in the terminal. Whether it worked. */
+export async function logOut(): Promise<boolean> {
+  await new Promise<void>(resolve => { execFile(claudeCommand(), ['auth', 'logout'], { env: claudeEnv(), timeout: 15_000 }, () => resolve()) })
+  return (await loginStatus()).status === 'signed-out'
 }
 
 export interface RunOptions {

@@ -1,5 +1,10 @@
 /* Screens and pieces that only the app uses. */
-.home { min-height: 100dvh; }
+/* The account, the theme and the language, always at the bottom. */
+:root { --foot: 40px; }
+.settings { position: fixed; inset: auto 0 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: var(--foot); padding: 0 var(--space-4); border-top: 1px solid var(--rule); background: var(--frame); }
+.settings > div { display: flex; gap: var(--space-2); margin-left: auto; }
+.shell { height: calc(100dvh - var(--foot)); }
+.home { min-height: 100dvh; padding-bottom: var(--foot); }
 .desk { max-width: 1040px; margin: 0 auto; padding: 0 var(--space-4) var(--space-10); }
 .scape { display: block; width: 100%; image-rendering: pixelated; }
 /* Always two rows, so that every language has the same layout, however long its words are. */
@@ -9,8 +14,7 @@
 .intro p::after { content: '█' / ''; margin-left: 2px; color: var(--carbon); }
 @media (prefers-reduced-motion: no-preference) { .intro p::after { animation: cursor 1.2s steps(1) infinite; } @keyframes cursor { 50% { opacity: 0; } } }
 .desk > p { margin: 0 0 var(--space-6); color: var(--ink-soft); }
-.home .actions, .home .settings { display: flex; gap: var(--space-2); }
-.home .settings { margin-left: auto; }
+.home .actions { display: flex; gap: var(--space-2); }
 .home.dropping, .shell.dropping { outline: 2px dashed var(--carbon); outline-offset: -8px; }
 .booklist { margin: 0; padding: 0; list-style: none; }
 .booklist li { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-1); }
@@ -35,10 +39,10 @@
 .login > p { margin: 0; }
 .signin { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .signin label { max-width: 560px; font-weight: 550; }
-.signin p { margin: 0; overflow-wrap: anywhere; }
+.login .signin p { margin: 0; overflow-wrap: anywhere; }
 .signin a { color: var(--carbon); font-weight: 550; }
 .signin .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.toast { position: fixed; left: 50%; bottom: var(--space-6); z-index: 20; display: flex; align-items: center; gap: var(--space-3); max-width: min(560px, calc(100vw - 32px)); padding: var(--space-2) var(--space-3); transform: translateX(-50%);
+.toast { position: fixed; left: 50%; bottom: calc(var(--foot) + var(--space-3)); z-index: 20; display: flex; align-items: center; gap: var(--space-3); max-width: min(560px, calc(100vw - 32px)); padding: var(--space-2) var(--space-3); transform: translateX(-50%);
   border: 1px solid var(--alert); border-radius: var(--radius-2); background: var(--sheet); color: var(--alert); box-shadow: var(--shadow-float); }
 
 .name { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: transparent; font: 650 16px/22px var(--font-mono); text-overflow: ellipsis; field-sizing: content; max-width: 40vw; }
@@ -136,6 +140,9 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1000px) { .topbar .end { gap: 0; } }
 @media (max-width: 860px) {
+  /* A workbook has its own bar at the bottom here, and these are in its menu. */
+  .shell ~ .settings { display: none; }
+  .shell { height: 100dvh; }
   .topbar { padding: 0 var(--space-1); gap: 0; }
   .topbar .end { gap: 0; }
   .name { font-size: 16px; min-height: 32px; }
@@ -149,7 +156,10 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 @media (max-width: 600px) {
   .intro p { min-height: 44px; }
   .home .actions { display: grid; }
-  .home .settings { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
+  .settings { padding: 0 var(--space-2); }
+  .settings > div { gap: 0; }
+  /* The bar may take two rows. */
+  .home { padding-bottom: calc(2 * var(--foot)); }
   .booklist li { flex-wrap: wrap; gap: 0 var(--space-3); padding: var(--space-1) var(--space-2); }
   .booklist .dots { display: none; }
   .booklist .btn { margin-left: auto; }

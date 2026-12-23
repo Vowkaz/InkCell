@@ -6,7 +6,7 @@ import { join, parse, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Rect } from '../shared/types.ts'
 import { Books, UserError } from './books.ts'
-import { loginStatus } from './claude.ts'
+import { loginStatus, logOut } from './claude.ts'
 import { isPdf, MAX_PDF_BYTES, MAX_PDFS, type Pdf } from './documents.ts'
 import { exportCsv, exportXlsx, importCsv, importXlsx } from './files.ts'
 import { SignIn } from './login.ts'
@@ -82,8 +82,9 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
     const status = e instanceof UserError ? e.status : (e.statusCode ?? 500)
-    if (status >= 500) console.error(e)
-    return reply.code(status).send({ error: status >= 500 ? 'Something went wrong in the app.' : e.message })
+    const ours = e instanceof UserError
+    if (status >= 500 && !ours) console.error(e)
+    return reply.code(status).send({ error: status >= 500 && !ours ? 'Something went wrong in the app.' : e.message })
   })
 
   await app.register(fastifyMultipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1 } })
@@ -91,13 +92,20 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
   app.get('/api/login', async req => {
     const local = isHere(req)
     const now = local ? signIn.state() : { signIn: 'none' }
-    return { status: now.signIn === 'waiting' ? 'signed-out' : await loginStatus(), local, ...now }
+    const { status, account } = now.signIn === 'waiting' ? { status: 'signed-out' } as const : await loginStatus()
+    // Others on the network do not get to know whose account it is.
+    return { status, local, ...now, ...(local && account && { account }) }
   })
   // There is no sign-in to the app itself, so someone on the network could change whose Claude account it uses.
   const here = async (req: FastifyRequest) => { if (!isHere(req)) throw new UserError('Signing in only works on the computer that runs InkCell.', 403) }
   app.post('/api/login', { onRequest: here }, async () => ({ url: await signIn.start() }))
   app.post('/api/login/code', { onRequest: here }, async (req, reply) => { await signIn.code(readCode(req.body)); return reply.code(204).send() })
   app.delete('/api/login', { onRequest: here }, async (_req, reply) => { await signIn.cancel(); return reply.code(204).send() })
+  app.post('/api/login/out', { onRequest: here }, async (_req, reply) => {
+    await signIn.cancel()
+    if (!await logOut()) throw new UserError('Could not sign out. Run `claude auth logout` in a terminal.', 502)
+    return reply.code(204).send()
+  })
   app.get('/api/books', async () => store.books())
   app.post('/api/books', async req => ({ id: books.create(Name.parse(req.body).name, Workbook.empty(), 'Created') }))
   app.patch('/api/books/:id', async (req, reply) => { books.rename(Id.parse(req.params).id, Name.parse(req.body).name); return reply.code(204).send() })

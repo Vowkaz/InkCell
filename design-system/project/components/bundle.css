@@ -137,7 +137,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* The column is bounded, or a long formula would push the grid over the conversation. */
 .sheetpane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; background: var(--sheet); }
 /* The conversation floats over the sheet, like a notepad. The perforation along its top shows the sheet behind. */
-.chat { position: fixed; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 400px; height: min(640px, calc(100dvh - 128px)); padding-top: 10px; border: 1px solid var(--ink); box-shadow: var(--shadow-float);
+.chat { position: fixed; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 400px; height: min(640px, calc(100dvh - 168px)); padding-top: 10px; border: 1px solid var(--ink); box-shadow: var(--shadow-float);
   background: radial-gradient(circle at 6px 5px, var(--sheet) 2.5px, transparent 3px) 0 0 / 12px 10px repeat-x, var(--note); }
 .chat > header { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2) 0 var(--space-4); }
 .chat > header .rule { flex: 1; min-width: 0; padding: var(--space-2) 0; color: var(--ink); }

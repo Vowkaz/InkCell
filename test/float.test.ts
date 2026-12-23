@@ -4,7 +4,7 @@ import { place, stretch } from '../web/src/float.ts'
 const screen = { w: 1200, h: 800 }, open = { w: 400, h: 600 }, folded = { w: 400, h: 52 }
 
 it('starts in the bottom right corner, clear of the tabs', () => {
-  expect(place(null, open, screen)).toEqual({ x: 776, y: 136 })
+  expect(place(null, open, screen)).toEqual({ x: 776, y: 96 })
 })
 it('keeps the window on the screen', () => {
   expect(place({ x: -50, y: 5000 }, open, screen)).toEqual({ x: 8, y: 192 })

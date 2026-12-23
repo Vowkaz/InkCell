@@ -2,11 +2,9 @@
 import { onMounted, ref, useTemplateRef } from 'vue'
 import type { BookInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
-import LangButton from './LangButton.vue'
 import { t, when } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelScape from './PixelScape.vue'
-import ThemeButton from './ThemeButton.vue'
 
 const books = ref<BookInfo[] | null>(null)
 const error = ref('')
@@ -82,7 +80,6 @@ onMounted(() => { document.title = 'InkCell'; void load() })
         <div class="actions">
           <button class="btn primary" :disabled="busy" @click="create">{{ t.create }}</button>
           <button class="btn" :disabled="busy" @click="picker!.click()">{{ t.open }}</button>
-          <div class="settings"><ThemeButton class="btn quiet" /><LangButton class="btn quiet" /></div>
           <input ref="picker" type="file" multiple accept=".xlsx,.csv,.tsv,.txt,.pdf" hidden @change="pick">
         </div>
       </div>

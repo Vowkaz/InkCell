@@ -1,1 +1,3 @@
 A tela principal: a planilha ocupa tudo e a conversa flutua sobre ela, numa janela que começa com 400px e que a pessoa arrasta pelo título (ou move com as setas), estica por qualquer borda ou canto e minimiza. No canto superior esquerdo, as setas também mudam o tamanho, e dois cliques em uma borda voltam ao padrão. Posição e tamanho ficam salvos no navegador e a janela nunca sai da tela. Até 860px não há janela: aparece uma de cada vez, conforme `data-pane` (`sheet` ou `chat`), e `switch`, no rodapé, alterna entre elas.
+
+No rodapé fixo (`settings`) ficam a conta do Claude, o tema e o idioma, em todas as telas. Só na planilha até 860px ele some, porque ali já existe `switch`: tema e idioma vão para o menu.

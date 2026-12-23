@@ -55,13 +55,13 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/search.ts`: a busca na web, em uma chamada separada
 - `server/documents.ts`: leitura dos PDFs, uma chamada separada para cada um. Servem para criar uma planilha (`/api/pdfs`) ou preencher uma existente (`/api/books/:id/pdfs`)
 - `server/claude.ts`: execução do `claude` e mensagens de erro
-- `server/login.ts`: o login pelo app, com `claude auth login`: mostra o link e repassa o código
+- `server/login.ts`: o login pelo app, com `claude auth login`: mostra o link e repassa o código. `web/src/login.ts` guarda o estado na tela, e `AccountButton.vue` mostra a conta, troca e sai
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
-- `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat`); `rows.ts` converte linha em posição na tela quando há filtro
+- `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat` e `SettingsBar`, o rodapé com conta, tema e idioma); `rows.ts` converte linha em posição na tela quando há filtro
 - `design-system/project/`: tokens, CSS dos componentes e regras visuais
 
 ## Regras que não podem quebrar

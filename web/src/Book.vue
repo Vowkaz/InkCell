@@ -117,8 +117,6 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
       <h1 class="sr">{{ state.name }}</h1>
       <input class="name" :value="state.name" :aria-label="t.bookName" maxlength="120" @change="rename" @keydown.enter="($event.target as HTMLInputElement).blur()">
       <div class="end">
-        <LangButton class="btn quiet wide" />
-        <ThemeButton class="btn quiet wide" />
         <button class="btn quiet" :disabled="!canUndo" @click="revert(last!.id)">{{ last?.kind === 'undo' ? t.redo : t.undo }}</button>
         <button class="btn quiet wide" @click="history!.showModal()">{{ t.history }}</button>
         <details class="menu">

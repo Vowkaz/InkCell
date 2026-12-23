@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Stands in for the `claude` CLI: gives the answers in FAKE_REPLIES, one per call.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 // With FAKE_LOGIN, a file that exists once signed in. Its name plus `.browser` is a sign-in finished in the browser.
@@ -15,7 +15,8 @@ if (args[0] === 'auth' && args[1] === 'login') {
   createInterface({ input: process.stdin }).on('line', l => { if (l === 'good#code') done(); if (l === 'slow#code') return; console.error("Couldn't log in: That code wasn't accepted."); process.exit(1) })
   await new Promise(() => {})
 }
-if (args[0] === 'auth' && signedIn) { console.log(JSON.stringify({ loggedIn: existsSync(signedIn) })); process.exit(0) }
+if (args[0] === 'auth' && args[1] === 'logout') { if (!existsSync(`${signedIn}.stuck`)) rmSync(signedIn, { force: true }); process.exit(0) }
+if (args[0] === 'auth' && signedIn) { console.log(JSON.stringify(existsSync(signedIn) ? { loggedIn: true, email: 'ana@example.com', subscriptionType: 'max' } : { loggedIn: false })); process.exit(0) }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
 let input = ''
 for await (const d of process.stdin) input += d

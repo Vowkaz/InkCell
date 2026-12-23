@@ -8,6 +8,7 @@ import { signInLink } from '../server/login.ts'
 let dir: string, app: Awaited<ReturnType<typeof buildApp>>['app']
 const link = 'https://claude.ai/oauth/authorize?code=true&state=fake'
 const call = (method: 'GET' | 'POST' | 'DELETE', url = '', payload?: object, more: object = {}) => app.inject({ method, url: `/api/login${url}`, payload, ...more })
+const account = { email: 'ana@example.com', plan: 'max' }
 const look = async () => (await call('GET')).json()
 
 beforeEach(async () => {
@@ -23,13 +24,13 @@ it('signs in with the code that Claude shows', async () => {
   expect((await call('POST')).json()).toEqual({ url: link })
   expect(await look()).toEqual({ status: 'signed-out', local: true, signIn: 'waiting', url: link })
   expect((await call('POST', '/code', { code: ' good#code\n' })).statusCode).toBe(204)
-  expect(await look()).toEqual({ status: 'ready', local: true, signIn: 'done' })
+  expect(await look()).toEqual({ status: 'ready', local: true, signIn: 'done', account })
 })
 
 it('notices a sign-in finished in the browser, without a code', async () => {
   await call('POST')
   writeFileSync(join(dir, 'signed-in.browser'), '')
-  await expect.poll(look, { timeout: 5000 }).toEqual({ status: 'ready', local: true, signIn: 'done' })
+  await expect.poll(look, { timeout: 5000 }).toEqual({ status: 'ready', local: true, signIn: 'done', account })
 })
 
 it('says when the code is wrong, and starts over with a new link', async () => {
@@ -80,6 +81,32 @@ it('only signs in from this computer, and never shows the link to others', async
     for (const r of [await call('POST', '', undefined, from), await call('POST', '/code', { code: 'good#code' }, from), await call('DELETE', '', undefined, from)]) expect(r.statusCode).toBe(403)
   }
   expect((await look()).signIn).toBe('waiting')
+})
+
+it('signs out', async () => {
+  writeFileSync(join(dir, 'signed-in'), '')
+  expect(await look()).toEqual({ status: 'ready', local: true, signIn: 'none', account })
+  expect((await call('POST', '/out')).statusCode).toBe(204)
+  expect(await look()).toEqual({ status: 'signed-out', local: true, signIn: 'none' })
+})
+
+it('says when it could not sign out', async () => {
+  writeFileSync(join(dir, 'signed-in'), ''); writeFileSync(join(dir, 'signed-in.stuck'), '')
+  expect((await call('POST', '/out')).json().error).toBe('Could not sign out. Run `claude auth logout` in a terminal.')
+})
+
+it('keeps the account when changing it is cancelled', async () => {
+  writeFileSync(join(dir, 'signed-in'), '')
+  await call('POST'); await call('DELETE')
+  expect(await look()).toEqual({ status: 'ready', local: true, signIn: 'none', account })
+})
+
+it('shows the account and signs out only on this computer', async () => {
+  writeFileSync(join(dir, 'signed-in'), '')
+  const from = { headers: { host: '192.168.0.10:4680' } }
+  expect((await call('GET', '', undefined, from)).json()).toEqual({ status: 'ready', local: false, signIn: 'none' })
+  expect((await call('POST', '/out', undefined, from)).statusCode).toBe(403)
+  expect((await look()).status).toBe('ready')
 })
 
 it('says when Claude Code is not installed', async () => {
