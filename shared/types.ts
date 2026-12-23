@@ -58,6 +58,17 @@ export interface Finding {
   sources: { title: string; url: string }[]
 }
 
+/** What was read from one PDF. */
+export interface Doc {
+  file: string
+  kind: string | null
+  issuer: string | null
+  taxId: string | null
+  holder: string | null
+  period: string | null
+  items: { page: number; section: string | null; code: string | null; label: string; source: string | null; values: { name: string; value: number | null }[]; doubt: string | null }[]
+}
+
 export interface Message {
   id: number
   role: 'user' | 'claude'
@@ -80,9 +91,11 @@ export interface BookState extends BookInfo {
   messages: Message[]
   revisions: Revision[]
   turn: TurnState | null
+  /** PDFs that were read and are not in the workbook yet, and how many could not be read. */
+  waiting: { read: number; failed: number } | null
 }
 
-export type Phase = 'writing' | 'searching' | 'running' | 'checking' | 'fixing'
+export type Phase = 'reading' | 'writing' | 'searching' | 'running' | 'checking' | 'fixing'
 export interface TurnState { phase: Phase }
 
 export type ServerEvent =

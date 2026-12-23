@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads'
-import type { Change, Snapshot } from '../shared/types.ts'
+import type { Change, Doc, Snapshot } from '../shared/types.ts'
 
-export interface Job { snapshot: Snapshot; script: string }
+export interface Job { snapshot: Snapshot; script: string; documents?: Doc[] }
 
 export interface Outcome {
   /** Why the script stopped, if it did. */

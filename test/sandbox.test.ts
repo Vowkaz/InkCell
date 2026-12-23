@@ -93,3 +93,10 @@ it('makes, filters and removes tables', async () => {
     expect((await run(DATA, `const s = sheet('Sheet1'); ${code}`)).error).toMatch(message)
   }
 })
+
+it('gives scripts what was read from the PDFs', async () => {
+  const doc = { file: 'a.pdf', kind: null, issuer: 'Banco', taxId: null, holder: null, period: null, items: [{ page: 2, section: null, code: null, label: 'CDB', source: null, values: [{ name: 'Saldo', value: 1.5 }], doubt: null }] }
+  const out = await runScript({ snapshot: Workbook.empty(), documents: [doc], script: 'sheet("Sheet1").set("A1", documents[0].items[0].values[0].value)' }, new AbortController().signal)
+  expect(out.error).toBeNull(); expect(out.snapshot.tabs[0].cells[0][0]).toBe(1.5)
+  expect((await run([['x']], 'log(documents.length)')).report).toContain('<log>\n0\n</log>')
+})

@@ -1,27 +1,53 @@
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, parse, resolve } from 'node:path'
 import { z } from 'zod'
 import type { Rect } from '../shared/types.ts'
 import { Books, UserError } from './books.ts'
 import { loginStatus } from './claude.ts'
+import { isPdf, MAX_PDF_BYTES, MAX_PDFS, type Pdf } from './documents.ts'
 import { exportCsv, exportXlsx, importCsv, importXlsx } from './files.ts'
 import { Store } from './store.ts'
 import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
 
+const MAX_PDFS_BYTES = 100 * 1024 * 1024
 const LOCAL = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/
 const n = z.coerce.number().int().min(0)
 const Id = z.object({ id: z.coerce.number().int() })
 const Name = z.object({ name: z.string().trim().min(1).max(120) })
 const RectShape = z.object({ r1: n.max(MAX_ROWS - 1), c1: n.max(MAX_COLS - 1), r2: n.max(MAX_ROWS - 1), c2: n.max(MAX_COLS - 1) })
+const Model = z.enum(['sonnet', 'opus', 'haiku']).default('sonnet')
+const Wish = z.string().trim().min(1).max(20_000)
+const PdfBody = Name.extend({ text: Wish, model: Model })
 const AskBody = z.object({
-  text: z.string().trim().min(1).max(20_000),
-  model: z.enum(['sonnet', 'opus', 'haiku']).default('sonnet'),
+  text: Wish,
+  model: Model,
   selection: z.object({ tab: z.string(), range: RectShape }).optional(),
   web: z.boolean().default(false),
 })
+
+const json = (text: string): unknown => { try { return JSON.parse(text) } catch { throw new UserError('The request was not valid.') } }
+
+/** The PDFs of a form, and its other fields. */
+async function readForm(req: FastifyRequest): Promise<{ pdfs: Pdf[]; fields: Record<string, unknown> }> {
+  const fields: Record<string, unknown> = {}
+  const pdfs: Pdf[] = []
+  let room = MAX_PDFS_BYTES
+  try {
+    for await (const part of req.parts({ limits: { files: MAX_PDFS, fileSize: MAX_PDF_BYTES } })) {
+      if (part.type === 'field') { fields[part.fieldname] = part.value; continue }
+      const file = part.filename.replace(/\s+/g, ' ').slice(0, 200)
+      const data = await part.toBuffer().catch(e => { throw (e as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE' ? new UserError(`${file} is larger than ${MAX_PDF_BYTES / 1024 / 1024} MB.`, 413) : e })
+      if (!isPdf(data)) throw new UserError(`${file} is not a PDF.`)
+      if ((room -= data.length) < 0) throw new UserError(`These PDFs add up to more than ${MAX_PDFS_BYTES / 1024 / 1024} MB.`, 413)
+      pdfs.push({ file, data })
+    }
+  } catch (e) { throw (e as { code?: string }).code === 'FST_FILES_LIMIT' ? new UserError(`Too many PDFs. The limit is ${MAX_PDFS} at a time.`, 413) : e }
+  if (!pdfs.length) throw new UserError('No file was sent.')
+  return { pdfs, fields }
+}
 
 /** `allowed` are the other names or addresses this server may be reached by, without the port. */
 export async function buildApp(dataDir: string, allowed: string[] = []): Promise<{ app: FastifyInstance; books: Books }> {
@@ -65,9 +91,24 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
       if (ext.toLowerCase() === '.xlsx') made = await importXlsx(data)
       else if (['.csv', '.tsv', '.txt'].includes(ext.toLowerCase())) made = importCsv(data, name)
     } catch (e) { throw new UserError((e as Error).message) }
-    if (!made) throw new UserError('Only .xlsx and .csv files can be opened.')
+    if (!made) throw new UserError('Only .xlsx, .csv and .pdf files can be opened.')
     return { id: books.create(name.slice(0, 120) || 'Imported', made.snapshot, `Opened ${file.filename}`, made.warnings) }
   })
+
+  app.post('/api/pdfs', async req => {
+    const { pdfs, fields } = await readForm(req)
+    const { name, ...ask } = PdfBody.parse(fields)
+    return { id: books.fromPdfs(name, pdfs, { ...ask, web: false }) }
+  })
+  app.post('/api/books/:id/pdfs', async (req, reply) => {
+    const { id } = Id.parse(req.params)
+    books.assertIdle(id)
+    const { pdfs, fields } = await readForm(req)
+    const ask = AskBody.omit({ web: true }).parse({ ...fields, ...(typeof fields.selection === 'string' && { selection: json(fields.selection) }) })
+    books.askPdfs(id, pdfs, { ...ask, web: false })
+    return reply.code(202).send()
+  })
+  app.post('/api/books/:id/continue', async (req, reply) => { books.goOn(Id.parse(req.params).id); return reply.code(202).send() })
 
   app.get('/api/books/:id/export', async (req, reply) => {
     const { id } = Id.parse(req.params)

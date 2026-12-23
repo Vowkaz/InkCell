@@ -12,9 +12,14 @@ const books = ref<BookInfo[] | null>(null)
 const error = ref('')
 const busy = ref(false)
 const dropping = ref(false)
+/** PDFs waiting for the person to say what to make of them. */
+const pdfs = ref<File[]>([])
+const wish = ref('')
 const doomed = ref<BookInfo | null>(null)
 const picker = useTemplateRef('picker')
 const confirm = useTemplateRef('confirm')
+const build = useTemplateRef('build')
+const wishBox = useTemplateRef('wishBox')
 
 async function attempt(fn: () => Promise<void>) {
   error.value = ''
@@ -29,12 +34,36 @@ const open = (file?: File | null) => file && attempt(async () => {
   form.append('file', file)
   go((await api<{ id: number }>('POST', '/import', form)).id)
 })
+const isPdf = (f: File) => /\.pdf$/i.test(f.name)
+function take(files: File[]) {
+  if (!files.some(isPdf)) return void open(files[0])
+  error.value = files.every(isPdf) ? '' : t.value.pdfMixed
+  if (error.value) return
+  pdfs.value = files
+  build.value!.showModal()
+  wishBox.value!.focus()
+}
+/** The model last chosen in the conversation. */
+const model = () => { try { return localStorage.getItem('model') } catch { return null } }
+async function fromPdfs() {
+  if (!wish.value.trim() || busy.value) return
+  build.value!.close()
+  await attempt(async () => {
+    const form = new FormData()
+    form.append('name', pdfs.value.length === 1 ? pdfs.value[0].name.replace(/\.pdf$/i, '').slice(0, 120).trim() || t.value.untitled : t.value.pdfName(pdfs.value.length))
+    form.append('text', wish.value.trim())
+    const chosen = model()
+    if (chosen && ['sonnet', 'opus', 'haiku'].includes(chosen)) form.append('model', chosen)
+    for (const f of pdfs.value) form.append('file', f)
+    go((await api<{ id: number }>('POST', '/pdfs', form)).id)
+  })
+}
 function pick(e: Event) {
   const input = e.target as HTMLInputElement
-  void open(input.files?.[0])
+  take([...(input.files ?? [])])
   input.value = ''
 }
-function drop(e: DragEvent) { dropping.value = false; void open(e.dataTransfer?.files[0]) }
+function drop(e: DragEvent) { dropping.value = false; if (!build.value!.open) take([...(e.dataTransfer?.files ?? [])]) }
 function askDelete(b: BookInfo) { doomed.value = b; confirm.value!.showModal() }
 async function remove() {
   confirm.value!.close()
@@ -54,7 +83,7 @@ onMounted(() => { document.title = 'Sheets'; void load() })
           <button class="btn primary" :disabled="busy" @click="create">{{ t.create }}</button>
           <button class="btn" :disabled="busy" @click="picker!.click()">{{ t.open }}</button>
           <div class="settings"><ThemeButton class="btn quiet" /><LangButton class="btn quiet" /></div>
-          <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
+          <input ref="picker" type="file" multiple accept=".xlsx,.csv,.tsv,.txt,.pdf" hidden @change="pick">
         </div>
       </div>
       <LoginNotice />
@@ -76,6 +105,17 @@ onMounted(() => { document.title = 'Sheets'; void load() })
         <p>{{ t.deleteBody(doomed?.name ?? '') }}</p>
         <div class="choices"><button class="btn" @click="confirm!.close()">{{ t.keep }}</button><button class="btn danger" @click="remove">{{ t.deleteYes }}</button></div>
       </div>
+    </dialog>
+    <dialog ref="build" aria-labelledby="pdf-title">
+      <header><h2 id="pdf-title" class="rule">{{ t.pdfTitle }}</h2></header>
+      <form class="body frompdf" @submit.prevent="fromPdfs">
+        <ul class="steps" :aria-label="t.pdfList"><li v-for="(f, i) in pdfs" :key="i">{{ f.name }}</li></ul>
+        <label for="pdf-wish">{{ t.pdfWish }}</label>
+        <textarea id="pdf-wish" ref="wishBox" v-model="wish" class="field" rows="3" />
+        <div class="examples"><button v-for="s in t.pdfIdeas" :key="s" type="button" @click="wish = s; wishBox!.focus()">{{ s }}</button></div>
+        <p>{{ t.pdfNote }}</p>
+        <div class="choices"><button type="button" class="btn" @click="build!.close()">{{ t.cancel }}</button><button class="btn primary" :disabled="!wish.trim()">{{ t.pdfBuild }}</button></div>
+      </form>
     </dialog>
   </main>
 </template>

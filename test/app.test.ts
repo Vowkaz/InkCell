@@ -231,3 +231,104 @@ it('leaves hidden rows alone when pasting and clearing, and takes in new rows', 
   await ctx.app.inject({ method: 'PUT', url: `/api/books/${id}/cell`, payload: { tab: 'Sheet1', r: 5, c: 0, text: 'w' } })
   expect(state().tabs[0].table!.r2).toBe(5)
 })
+
+const reading = (label: string, value: number | null, doubt: string | null = null) => JSON.stringify({ kind: 'Informe', issuer: 'Banco', taxId: '00.000.000/0001-91', holder: null, period: '2025', items: [{ page: 1, section: null, code: '06', label, source: null, values: [{ name: 'Rendimento', value }], doubt }] })
+const upload = async (files: Record<string, string>, text = 'IRPF', to = 'pdfs', more: Record<string, string> = {}) => {
+  const form = new FormData()
+  form.append('name', 'Informes'); form.append('text', text)
+  for (const [k, v] of Object.entries(more)) form.append(k, v)
+  for (const [name, answer] of Object.entries(files)) form.append('file', new Blob([name.endsWith('.txt') ? answer : `%PDF-1.4\n${answer}`]), name)
+  const { port } = ctx.app.server.address() as { port: number }
+  const res = await fetch(`http://127.0.0.1:${port}/api/${to}`, { method: 'POST', body: form })
+  const body = JSON.parse(await res.text() || '{}') as { id?: number; error?: string }
+  if (body.id) id = body.id
+  await ctx.books.settled(id)
+  return { status: res.status, ...body }
+}
+const fromDocs = js('sheet("Sheet1").set("A1", documents.map(d => [d.file, "\'" + d.taxId, d.items[0].values[0].value]))')
+
+it('builds a workbook from PDFs, each read on its own', async () => {
+  replies(fromDocs, 'OK')
+  expect((await upload({ 'a.pdf': reading('CDB', 1234.56), 'b.pdf': reading('LCI', 789.1) })).status).toBe(200)
+  expect([at(0, 0), at(0, 1), at(0, 2), at(1, 0), at(1, 2)]).toEqual(['a.pdf', '00.000.000/0001-91', 1234.56, 'b.pdf', 789.1])
+  const calls = log()
+  expect(calls.filter(c => c.pdf)).toHaveLength(2)
+  for (const c of calls.filter(c => c.pdf)) expect(c).toMatchObject({ tools: '', allowed: null, session: null, saved: false, input: expect.stringContaining('IRPF') })
+  const [write, check] = calls.filter(c => !c.pdf)
+  expect(write.input).toMatch(/<documents>[^]*1234\.56[^]*<\/documents>/); expect(check.input).toContain('<read_but_in_no_cell count="0">')
+  expect(state()).toMatchObject({ name: 'Informes', waiting: null }); expect(state().messages[0].text).toBe('IRPF\n\na.pdf\nb.pdf')
+  expect(state().revisions.map(r => r.kind)).toEqual(['import', 'claude'])
+})
+
+it('tells Claude which amounts did not get to the workbook', async () => {
+  replies(js('sheet("Sheet1").set("A1", 1)'), fromDocs, 'OK')
+  await upload({ 'a.pdf': reading('CDB', 1234.56) })
+  expect(log().filter(c => !c.pdf)[1].input).toContain('<read_but_in_no_cell count="1">\na.pdf, page 1: CDB, Rendimento: 1234.56')
+  expect(at(0, 2)).toBe(1234.56)
+})
+
+it('waits for the person when a PDF cannot be read, then goes on without it', async () => {
+  replies(fromDocs, 'OK')
+  await upload({ 'ok.pdf': reading('CDB', 5), 'locked.pdf': '/Encrypt', 'odd.pdf': '{"items": [{"page": 1}]}' })
+  expect(last()).toMatchObject({ status: 'error', text: 'Could not read locked.pdf: It is protected by a password.\nCould not read odd.pdf: It could not be read.\n\nThe other PDFs were read. Go on without these, or open all of them again.' })
+  expect(state().waiting).toEqual({ read: 1, failed: 2 }); expect(at(0, 0)).toBeNull()
+  expect((await post(`/api/books/${id}/continue`, {})).statusCode).toBe(202); await ctx.books.settled(id)
+  expect([at(0, 0), at(1, 0)]).toEqual(['ok.pdf', null]); expect(state().waiting).toBeNull()
+  expect((await post(`/api/books/${id}/continue`, {})).statusCode).toBe(404)
+})
+
+it('keeps what was read when building fails, so it can be tried again', async () => {
+  replies({ fail: 'boom' }, fromDocs, 'OK')
+  await upload({ 'a.pdf': reading('CDB', 5) })
+  expect(last().status).toBe('error'); expect(state().waiting).toEqual({ read: 1, failed: 0 })
+  await post(`/api/books/${id}/continue`, {}); await ctx.books.settled(id)
+  expect(at(0, 2)).toBe(5)
+})
+
+it('says so when no PDF could be read', async () => {
+  replies()
+  await upload({ 'a.pdf': '{"unreadable": true}' })
+  expect(last().text).toMatch(/No PDF could be read/); expect(state().waiting).toBeNull(); expect(log()).toHaveLength(1)
+})
+
+it('never searches the web in a request with PDFs, even when Web is on', async () => {
+  replies(questions, questions)
+  await upload({ 'a.pdf': reading('CDB', 5) })
+  await post(`/api/books/${id}/messages`, { text: 'CDI', web: true }); await ctx.books.settled(id)
+  expect(log().map(c => c.tools)).toEqual(['', '', ''])
+  expect(last()).toMatchObject({ status: 'error', web: null, text: expect.stringMatching(/off while a request uses PDFs/) })
+})
+
+it('refuses files that are not PDFs, too many of them and an empty request', async () => {
+  const count = ctx.books.store.books().length
+  expect(await upload({ 'x.txt': 'hello' })).toMatchObject({ status: 400, error: 'x.txt is not a PDF.' })
+  expect((await upload(Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`${i}.pdf`, 'x'])))).error).toBe('Too many PDFs. The limit is 20 at a time.')
+  expect((await upload({ 'a.pdf': 'x' }, ' ')).status).toBe(400)
+  expect(ctx.books.store.books()).toHaveLength(count)
+})
+
+it('puts PDFs into a workbook that already has data', async () => {
+  await ctx.app.inject({ method: 'PUT', url: `/api/books/${id}/cell`, payload: { tab: 'Sheet1', r: 0, c: 0, text: 'Banco' } })
+  replies(js('sheet("Sheet1").set("A2", [documents[0].issuer, documents[0].items[0].values[0].value])'), 'OK')
+  const was = id
+  const selection = JSON.stringify({ tab: 'Sheet1', range: { r1: 0, c1: 0, r2: 0, c2: 1 } })
+  expect((await upload({ 'a.pdf': reading('CDB', 5) }, 'preencha', `books/${id}/pdfs`, { selection, web: 'true' })).status).toBe(202)
+  expect(id).toBe(was); expect([at(0, 0), at(1, 0), at(1, 1)]).toEqual(['Banco', 'Banco', 5])
+  const [read, write] = log()
+  expect(read).toMatchObject({ pdf: true, tools: '' }); expect(read.input).not.toContain('Sheet1')
+  expect(write.input).toMatch(/1\tBanco[^]*Sheet1!A1:B1[^]*<documents>/)
+  await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id }); expect([at(0, 0), at(1, 0)]).toEqual(['Banco', null])
+})
+
+it('refuses PDFs while busy, with a bad selection or for a missing workbook', async () => {
+  const pdf = { 'a.pdf': reading('CDB', 5) }
+  expect((await upload(pdf, 'x', `books/${id}/pdfs`, { selection: '{' })).status).toBe(400)
+  expect(state().messages).toHaveLength(0)
+  replies({ hang: true })
+  await post(`/api/books/${id}/messages`, { text: 'x' })
+  const form = new FormData(); form.append('text', 'x'); form.append('file', new Blob(['%PDF-1.4\n']), 'a.pdf')
+  const { port } = ctx.app.server.address() as { port: number }
+  const send = async (to: number) => (await fetch(`http://127.0.0.1:${port}/api/books/${to}/pdfs`, { method: 'POST', body: form })).status
+  expect(await send(id)).toBe(409); expect(await send(999)).toBe(404)
+  const done = ctx.books.settled(id); await post(`/api/books/${id}/cancel`, {}); await done
+})

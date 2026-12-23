@@ -53,6 +53,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/script-api.ts`: a API dos scripts e a documentação dela, que vai no prompt
 - `server/sandbox.ts`, `server/sandbox-worker.ts`: execução isolada e relatório para a conferência
 - `server/search.ts`: a busca na web, em uma chamada separada
+- `server/documents.ts`: leitura dos PDFs, uma chamada separada para cada um. Servem para criar uma planilha (`/api/pdfs`) ou preencher uma existente (`/api/books/:id/pdfs`)
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro
@@ -66,6 +67,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Assinatura, não API:** nunca use chave de API nem o SDK da Anthropic. `claudeEnv` tira `ANTHROPIC_*` do processo. Não use `--bare`, que ignora o login.
 - **O Claude que vê a planilha não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
 - **A busca na web é a única exceção, e roda separada:** `server/search.ts` abre outro `claude` só com `WebSearch`, que recebe as perguntas e nunca a planilha. Só com `Web` ligado no pedido, e uma rodada por pedido: uma segunda deixaria um texto da web mandar dados da planilha para fora.
+- **PDF é lido em chamada própria, sem ferramentas:** `server/documents.ts` manda um PDF por vez, sem a planilha e com `--no-session-persistence`, para não ficar cópia no disco. O app também não guarda o PDF. Pedido com PDFs nunca usa a web, mesmo com `Web` ligado: um PDF não pode mandar dados para fora numa busca. Linha malformada na leitura recusa o PDF inteiro, para nenhum valor sumir calado.
 - **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
 - **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
@@ -89,7 +91,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 
 ## Testes
 
-- Nos testes, `test/fake-claude.mjs` faz o papel do `claude`; eles não gastam o plano.
+- Nos testes, `test/fake-claude.mjs` faz o papel do `claude`; eles não gastam o plano. Um PDF de teste leva a própria resposta depois da primeira linha.
 - Operação nova na planilha precisa de teste em `test/workbook.test.ts`; função nova para os scripts, em `test/sandbox.test.ts` e no `API_DOC`; fluxo de pedido, em `test/app.test.ts`.
 - Mudança em importação ou exportação precisa de teste de ida e volta em `test/files.test.ts`.
 

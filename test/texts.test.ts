@@ -9,6 +9,10 @@ const messages = [
   'Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again.', 'Claude stopped with an error: exit code 1',
   '"Big" is too large. The limit is 100000 rows and 500 columns.', '1 formula could not be calculated here and shows an error. Ask Claude to rewrite it.',
   '3 formulas could not be calculated here and show an error. Ask Claude to rewrite them.', 'Merged cells were split; the value stays in the first cell.',
+  'Only .xlsx, .csv and .pdf files can be opened.', 'Could not read banco a.pdf: It is protected by a password.', 'Could not read b.PDF: It could not be read.',
+  'The other PDFs were read. Go on without these, or open all of them again.', 'No PDF could be read, so there is nothing to build.', 'What was read from the PDFs is no longer here. Open them again.',
+  'Claude wanted to search the web, which is off while a request uses PDFs. Try again, and leave out what needs a search.\n\nNo changes were kept.',
+  'x.pdf is not a PDF.', 'x.pdf is larger than 20 MB.', 'These PDFs add up to more than 100 MB.', 'Too many PDFs. The limit is 20 at a time.',
   'Opened budget.xlsx', 'Created', 'Undid: Edited A1 in Sheet1', 'Pasted C16:L16 in Sheet1', 'Cleared A1 in Sheet1',
   'Changed A1, A3:M4 and 10 more ranges in Sheet1', 'Recalculated D2 in Sheet1', 'Sorted A1:B9 in Sheet1', 'Resized columns in Sheet1',
   'Inserted 1 row in Sheet1', 'Deleted 3 columns in Sheet1', 'Added tab Extra', 'Renamed tab Old to New', 'Deleted tab Old',
@@ -26,6 +30,9 @@ it('keeps names, numbers and ranges', () => {
   expect(translate(texts.pt, 'Changed A1, A3:M4 and 10 more ranges in Contas in dia')).toBe('Mudou A1, A3:M4 e mais 10 intervalos em Contas in dia')
   expect(translate(texts.pt, 'Undid: Pasted C16:L16 in Resumo')).toBe('Desfez: Colou C16:L16 em Resumo')
   expect(translate(texts.pt, 'Claude stopped with an error: exit code 1\n\nNo changes were kept.')).toBe('O Claude parou com um erro: exit code 1\n\nNada mudou na planilha.')
+})
+it('translates why a PDF could not be read', () => {
+  expect(translate(texts.pt, 'Could not read banco.pdf: It is protected by a password.')).toBe('Não consegui ler banco.pdf: Está protegido por senha. Salve uma cópia sem senha e abra essa.')
 })
 it('leaves alone what Claude wrote', () => {
   const words = 'O CDI de janeiro foi 1,16%.\nChanged my mind in the end.'

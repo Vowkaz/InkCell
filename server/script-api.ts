@@ -1,6 +1,6 @@
 /** Runs inside the sandbox before the script. `__host` is the only door to the workbook. */
 export const PRELUDE = `
-const { sheet, tabs, addTab, calc, find, log, reply } = (() => {
+const { sheet, tabs, addTab, calc, find, log, reply, documents } = (() => {
   const host = globalThis.__host
   delete globalThis.__host
   const call = (name, ...args) => {
@@ -41,6 +41,7 @@ const { sheet, tabs, addTab, calc, find, log, reply } = (() => {
     find: (text, tab) => call('find', text, tab ?? null),
     log: (...values) => call('log', values.map(v => (typeof v === 'string' ? v : JSON.stringify(v) ?? String(v))).join(' ')),
     reply: text => call('reply', String(text)),
+    documents: call('documents'),
   }
 })()
 const console = { log, warn: log, error: log }
@@ -68,4 +69,5 @@ calc("=SUM(B:B)", tab)  evaluates a formula without writing it
 find(text, tab?)        [{ tab, cell, value }], up to 100
 log(...values)          shows you values when the result is checked
 reply(text)             only for requests that change nothing
+documents               array with what was read from the PDFs of the request, as in <documents>; empty when there are none
 Ranges are A1 text without the tab name: "B2", "B2:D20", "B:D", "3:5".`

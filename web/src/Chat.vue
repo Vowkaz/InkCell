@@ -10,9 +10,18 @@ import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
 
 const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
-const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [Revision]; revert: [number] }>()
+const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [Revision]; revert: [number]; goOn: [] }>()
 
 const text = defineModel<string>('text', { required: true })
+/** PDFs that go with the next request. */
+const pdfs = defineModel<File[]>('pdfs', { required: true })
+const picker = useTemplateRef('picker')
+function attach(e: Event) {
+  const input = e.target as HTMLInputElement
+  pdfs.value = [...pdfs.value, ...(input.files ?? [])]
+  input.value = ''
+  box.value?.focus()
+}
 const saved = (() => { try { return localStorage.getItem('model') } catch { return null } })()
 const model = ref(['sonnet', 'opus', 'haiku'].includes(saved ?? '') ? saved! : 'sonnet')
 watch(model, m => { try { localStorage.setItem('model', m) } catch { /* only a convenience */ } })
@@ -41,7 +50,7 @@ const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
 const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
 
 /** Steps done out of the ones a request goes through. A correction writes and runs again. */
-const bars = { searching: 1, writing: 2, running: 4, checking: 6, fixing: 2 }
+const bars = { reading: 1, searching: 1, writing: 2, running: 4, checking: 6, fixing: 2 }
 const bar = (n: number) => `[${'#'.repeat(n)}${'.'.repeat(8 - n)}]`
 const box = useTemplateRef('box')
 const talk = useTemplateRef('talk')
@@ -98,6 +107,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
             <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
             <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>
+          <div v-if="state.waiting && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
           <details v-if="x.answer.web" class="script">
             <summary>{{ t.sources }}</summary>
             <ul class="sources">
@@ -118,11 +128,18 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
     </div>
     <div class="foot">
       <form class="composer box" @submit.prevent="send">
-        <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="t.selection(selection)" :title="t.selectionHint" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
+        <div class="refs">
+          <div>
+            <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="t.selection(selection)" :title="t.selectionHint" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
+            <button v-for="(f, i) in pdfs" :key="i" type="button" class="ref btn-ref" :aria-label="t.detach(f.name)" @click="pdfs = pdfs.filter(x => x !== f)">[<span class="filename">{{ f.name }}</span>] <span aria-hidden="true">×</span></button>
+          </div>
+          <button type="button" class="btn quiet" :title="t.attachHint" @click="picker!.click()">{{ t.attach }}</button>
+          <input ref="picker" type="file" accept=".pdf" multiple hidden @change="attach">
+        </div>
         <div class="ask"><textarea ref="box" v-model="text" :aria-label="t.request" :placeholder="t.placeholder" @keydown.enter="enter" /></div>
         <div class="row">
           <select v-model="model" class="pick" :aria-label="t.model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
-          <button type="button" class="btn quiet toggle" :aria-pressed="web" :title="t.webHint" @click="web = !web">{{ t.web }}</button>
+          <button type="button" class="btn quiet toggle" :aria-pressed="web && !pdfs.length" :disabled="!!pdfs.length" :title="t.webHint" @click="web = !web">{{ t.web }}</button>
           <button v-if="state.turn" type="button" class="btn" @click="emit('stop')">{{ t.stop }}</button>
           <button v-else class="btn primary" :disabled="!text.trim() || pending">{{ t.send }}</button>
         </div>

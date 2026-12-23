@@ -17,6 +17,8 @@ const tabName = ref('')
 const selection = ref<Rect>({ r1: 0, c1: 0, r2: 0, c2: 0 })
 const marked = ref<number | null>(null)
 const draft = ref('')
+const pdfs = ref<File[]>([])
+const dropping = ref(false)
 const pending = ref(false)
 const error = ref('')
 const lost = ref(false)
@@ -62,9 +64,31 @@ async function attempt(fn: () => Promise<unknown>) {
   try { await fn(); return true } catch (e) { error.value = (e as Error).message; return false } finally { pending.value = false }
 }
 async function send(text: string, model: string, withSelection: boolean, web: boolean) {
-  const ok = await attempt(() => api('POST', `/books/${props.id}/messages`, { text, model, web, ...(withSelection && tab.value && { selection: { tab: tab.value.name, range: selection.value } }) }))
-  if (ok) draft.value = ''
+  const at = withSelection && tab.value && { selection: { tab: tab.value.name, range: selection.value } }
+  const ok = await attempt(() => {
+    if (!pdfs.value.length) return api('POST', `/books/${props.id}/messages`, { text, model, web, ...at })
+    const form = new FormData()
+    form.append('text', text)
+    form.append('model', model)
+    if (at) form.append('selection', JSON.stringify(at.selection))
+    for (const f of pdfs.value) form.append('file', f)
+    return api('POST', `/books/${props.id}/pdfs`, form)
+  })
+  if (ok) { draft.value = ''; pdfs.value = [] }
 }
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+function over(e: DragEvent) { if (hasFiles(e)) { e.preventDefault(); dropping.value = true } }
+function drop(e: DragEvent) {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  dropping.value = false
+  const files = [...e.dataTransfer!.files]
+  error.value = files.every(f => /\.pdf$/i.test(f.name)) ? '' : t.value.onlyPdfs
+  if (error.value) return
+  pdfs.value = [...pdfs.value, ...files]
+  pane.value = 'chat'
+}
+const goOn = () => attempt(() => api('POST', `/books/${props.id}/continue`, {}))
 const stop = () => attempt(() => api('POST', `/books/${props.id}/cancel`, {}))
 const revert = (revision: number) => attempt(() => api('POST', `/books/${props.id}/revert`, { revision }))
 async function rename(e: Event) {
@@ -87,7 +111,7 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
 </script>
 
 <template>
-  <div v-if="state && tab" class="shell" :data-pane="pane">
+  <div v-if="state && tab" class="shell" :class="{ dropping }" :data-pane="pane" @dragover="over" @dragleave.self="dropping = false" @drop="drop">
     <header class="topbar">
       <a class="btn quiet plain" href="#"><PixelSprite name="mark" :size="2" /> <span class="wide">{{ t.workbooks }}</span></a>
       <h1 class="sr">{{ state.name }}</h1>
@@ -118,7 +142,7 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
         <Stats :book="id" :tab="tab" :version="state.version" :selection="selection" @error="error = $event" />
       </div>
     </main>
-    <Chat v-model:text="draft" :state="state" :selection="`${tab.name} ${rectName(selection)}`" :pending="pending" :open="pane === 'chat'" @send="send" @stop="stop" @show="show" @revert="revert" />
+    <Chat v-model:text="draft" v-model:pdfs="pdfs" :state="state" :selection="`${tab.name} ${rectName(selection)}`" :pending="pending" :open="pane === 'chat'" @send="send" @stop="stop" @show="show" @revert="revert" @go-on="goOn" />
     <nav class="switch" :aria-label="t.view">
       <button class="tab" :aria-current="pane === 'sheet'" @click="pane = 'sheet'">{{ t.sheet }}</button>
       <button class="tab" :aria-current="pane === 'chat'" @click="pane = 'chat'">{{ t.chat }}<span v-if="state.turn || news" role="status">{{ state.turn ? t.working : t.finished }}</span></button>

@@ -1,13 +1,16 @@
 import { cellName, colName, rectName } from '../shared/a1.ts'
-import type { BookState, Filter, Finding, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
+import type { BookState, Doc, Filter, Finding, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
 import { perform } from './agent.ts'
+import { type Pdf, readPdfs } from './documents.ts'
 import type { Store } from './store.ts'
 import { Workbook } from './workbook.ts'
 
 export class UserError extends Error { constructor(message: string, readonly status = 400) { super(message) } }
 
 interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
-interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void> }
+interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void>; waiting: Waiting | null }
+/** What was read from PDFs, kept in memory until it is in the workbook. The PDFs themselves are not kept. */
+interface Waiting { docs: Doc[]; failed: number; ask: Ask }
 
 export interface Ask { text: string; model: string; web: boolean; selection?: { tab: string; range: Rect } }
 
@@ -32,11 +35,14 @@ export class Books {
     if (!o) {
       const snap = this.store.snapshot(id)
       if (!snap) throw new UserError('This workbook does not exist.', 404)
-      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Set() }
+      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Set(), waiting: null }
       this.open.set(id, o)
     }
     return o
   }
+
+  /** Refuses early, before a large upload is taken in. */
+  assertIdle(id: number) { this.idle(id) }
 
   private idle(id: number): Open {
     const o = this.get(id)
@@ -48,7 +54,8 @@ export class Books {
     const o = this.get(id)
     const { name, updatedAt } = this.store.book(id)!
     return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo().map(t => (t.table ? { ...t, hidden: o.wb.hiddenRows(t.name) } : t)), messages: this.store.messages(id), revisions: this.store.revisions(id),
-      turn: o.turn && { phase: o.turn.phase } }
+      turn: o.turn && { phase: o.turn.phase },
+      waiting: o.waiting && { read: o.waiting.docs.length, failed: o.waiting.failed } }
   }
 
   watch(id: number, fn: (e: ServerEvent) => void): () => void {
@@ -145,9 +152,42 @@ export class Books {
   ask(id: number, ask: Ask) {
     const o = this.idle(id)
     this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null })
-    const turn: Turn = { abort: new AbortController(), phase: 'writing', done: Promise.resolve() }
+    this.start(id, o, 'writing', turn => this.run(id, o, turn, ask))
+  }
+
+  /** Makes a workbook out of PDFs. */
+  fromPdfs(name: string, pdfs: Pdf[], ask: Ask): number {
+    const id = this.store.createBook(name, Workbook.empty(), 'Created')
+    this.askPdfs(id, pdfs, ask)
+    return id
+  }
+
+  /** Puts what is in PDFs into a workbook. If one cannot be read, it waits for the person to go on without it. */
+  askPdfs(id: number, pdfs: Pdf[], ask: Ask) {
+    const o = this.idle(id)
+    o.waiting = null
+    this.store.addMessage(id, { role: 'user', text: `${ask.text}\n\n${pdfs.map(p => p.file).join('\n')}`, status: 'ok', revisionId: null })
+    this.start(id, o, 'reading', async turn => {
+      const { docs, failed } = await readPdfs(pdfs, { wish: ask.text, model: ask.model, cwd: this.cwd, signal: turn.abort.signal })
+      if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled' })
+      if (docs.length) o.waiting = { docs, failed: failed.length, ask }
+      if (!failed.length) return this.run(id, o, turn, ask)
+      const why = failed.map(f => `Could not read ${f.file}: ${f.why.replaceAll('\n', ' ')}`)
+      this.answer(id, o, { text: [...why, '', docs.length ? 'The other PDFs were read. Go on without these, or open all of them again.' : 'No PDF could be read, so there is nothing to build.'].join('\n'), status: 'error' })
+    })
+  }
+
+  /** Builds from the PDFs that were read, after some could not be or after a request that failed. */
+  goOn(id: number) {
+    const o = this.idle(id)
+    if (!o.waiting) throw new UserError('What was read from the PDFs is no longer here. Open them again.', 404)
+    this.ask(id, o.waiting.ask)
+  }
+
+  private start(id: number, o: Open, phase: Turn['phase'], work: (turn: Turn) => Promise<void>) {
+    const turn: Turn = { abort: new AbortController(), phase, done: Promise.resolve() }
     o.turn = turn
-    turn.done = this.run(id, o, turn, ask).catch(e => {
+    turn.done = work(turn).catch(e => {
       console.error(e)
       this.answer(id, o, { text: 'Something went wrong in the app. No changes were kept.', status: 'error' })
     })
@@ -167,12 +207,14 @@ export class Books {
   private async run(id: number, o: Open, turn: Turn, ask: Ask) {
     const res = await perform({
       ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, signal: turn.abort.signal,
+      documents: o.waiting?.docs,
       onPhase: phase => { turn.phase = phase; this.send(o, { type: 'phase', phase }) },
     })
     const { web } = res
     if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled', web })
     if ('error' in res) return this.answer(id, o, { text: res.error, status: 'error', script: res.script, web })
     if (!res.snapshot) return this.answer(id, o, { text: res.reply, status: 'ok', script: res.script, web })
+    o.waiting = null
     const revisionId = this.store.addRevision(id, 'claude', ask.text, res.changes, res.snapshot)
     this.reload(id)
     this.answer(id, o, { text: 'Done.', status: 'ok', revisionId, steps: res.summary, script: res.script, web })

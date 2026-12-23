@@ -25,6 +25,7 @@ Open http://localhost:4680.
 - For a quick fix by hand, select a cell and type, or double-click it to edit what is there. You can also paste cells from another spreadsheet, and Delete empties the selection. Each of these can be undone.
 - **Table** turns the selection, or the list around the selected cell, into a table: the header stays in view, and each column gets a menu to sort and filter. Lists that Claude creates start as tables. Hidden rows stay in the file and still count in formulas. Each tab holds one table.
 - Select two or more cells to see their sum, average, count, minimum and maximum below the sheet. Rows hidden by a filter are left out. Click a value to copy it.
+- **PDFs:** open or drop up to 20 PDFs and say what you want, such as grouping bank statements for a tax return. Each PDF is read by a separate Claude with no tools, then a workbook is built with the file and page of every value, and a list of what to check. If one cannot be read, you decide whether to go on without it. To put them into a workbook you already have, use the PDF button below the message box, or drop them on the sheet: new rows follow the columns that are there, and existing values are not replaced. Web search is off for these requests.
 - Files: `.xlsx` and `.csv`, in and out. Images, charts, macros and merged cells are not kept.
 
 ## Language and theme
@@ -33,7 +34,7 @@ The interface speaks English, Brazilian Portuguese, Chinese, Russian and Japanes
 
 ## Your data
 
-Workbooks are stored in `~/.local/share/sheets`, outside this folder. By default the server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. With Web on, the search questions Claude writes also leave this computer, and they can mention what is in your cells. Claude Code also keeps its own local record of the conversations.
+Workbooks are stored in `~/.local/share/sheets`, outside this folder. By default the server only answers this computer. The model runs at Anthropic, so the cells Claude reads for a request are sent there. PDFs you open are sent there too; Sheets keeps no copy of them. With Web on, the search questions Claude writes also leave this computer, and they can mention what is in your cells. Claude Code also keeps its own local record of the conversations.
 
 `PORT` and `SHEETS_DATA` change the port and the data folder.
 

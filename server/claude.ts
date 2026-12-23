@@ -31,6 +31,8 @@ export interface RunOptions {
   session?: string
   /** Lets this call search the web. Never use it for a call that sees the workbook. */
   web?: boolean
+  /** A PDF to go with the prompt. This call leaves no record on disk, so it cannot be continued. */
+  pdf?: Buffer
   cwd: string
   signal: AbortSignal
 }
@@ -51,6 +53,7 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', o.web ? 'WebSearch' : '', '--strict-mcp-config', '--setting-sources', '',
     '--disable-slash-commands', '--model', o.model, '--system-prompt', o.system]
   if (o.web) args.push('--allowedTools', 'WebSearch')
+  if (o.pdf) args.push('--input-format', 'stream-json', '--no-session-persistence')
   if (o.session) args.push('--resume', o.session)
 
   return new Promise(resolve => {
@@ -75,7 +78,8 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
     })
     p.stderr.setEncoding('utf8').on('data', (d: string) => { stderr = (stderr + d).slice(-4000) })
     p.stdin.on('error', () => { /* the process ended early; its exit is reported below */ })
-    p.stdin.end(o.prompt)
+    p.stdin.end(!o.pdf ? o.prompt : `${JSON.stringify({ type: 'user', message: { role: 'user', content: [
+      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: o.pdf.toString('base64') } }, { type: 'text', text: o.prompt }] } })}\n`)
 
     let killer: NodeJS.Timeout | undefined
     const stop = () => { p.kill('SIGTERM'); killer = setTimeout(() => p.kill('SIGKILL'), 3000) }

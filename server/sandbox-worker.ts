@@ -60,6 +60,7 @@ function tableOf(name: string) {
 const host: Record<string, (...a: any[]) => unknown> = {
   open: name => size(text(name, 'The tab name')).name,
   size: name => { const { rows, cols } = size(name); return { rows, cols } },
+  documents: () => job.documents ?? [],
   tabs: () => wb.tabInfo().map(({ name, rows, cols }) => ({ name, rows, cols })),
   get: (t, r) => wb.view(t, wb.range(t, text(r, 'The range'))).map(row => row.map(asData)),
   formulas: (t, r) => wb.view(t, wb.range(t, text(r, 'The range'))).map(row => row.map(c => c.f ?? null)),
