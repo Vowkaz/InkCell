@@ -3,6 +3,7 @@ import { onMounted, ref, useTemplateRef } from 'vue'
 import type { BookInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import LoginNotice from './LoginNotice.vue'
+import PixelScape from './PixelScape.vue'
 
 const books = ref<BookInfo[] | null>(null)
 const error = ref('')
@@ -41,15 +42,18 @@ onMounted(() => { document.title = 'Sheets'; void load() })
 
 <template>
   <main class="home" :class="{ dropping }" @dragover.prevent="dropping = true" @dragleave.self="dropping = false" @drop.prevent="drop">
-    <h1>Sheets</h1>
-    <p>Ask for the change. See exactly what changed.</p>
+    <h1 class="sr">Sheets</h1>
+    <PixelScape />
+    <div class="intro">
+      <p>Ask for the change. See exactly what changed.</p>
+      <div class="actions">
+        <button class="btn primary" :disabled="busy" @click="create">New workbook</button>
+        <button class="btn" :disabled="busy" @click="picker!.click()">Open .xlsx or .csv</button>
+        <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
+      </div>
+    </div>
     <LoginNotice />
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
-    <div class="actions">
-      <button class="btn primary" :disabled="busy" @click="create">New workbook</button>
-      <button class="btn" :disabled="busy" @click="picker!.click()">Open .xlsx or .csv</button>
-      <input ref="picker" type="file" accept=".xlsx,.csv,.tsv,.txt" hidden @change="pick">
-    </div>
     <ul v-if="books?.length" class="booklist">
       <li v-for="b in books" :key="b.id">
         <a :href="`#book-${b.id}`">{{ b.name }}</a>

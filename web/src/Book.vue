@@ -5,6 +5,7 @@ import type { BookState, Rect, Revision, ServerEvent } from '../../shared/types.
 import { api } from './api.ts'
 import Chat from './Chat.vue'
 import Grid from './Grid.vue'
+import PixelSprite from './PixelSprite.vue'
 
 const props = defineProps<{ id: number }>()
 const state = ref<BookState | null>(null)
@@ -80,7 +81,7 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
 <template>
   <div v-if="state && tab" class="shell">
     <header class="topbar">
-      <a class="btn quiet" href="#">Workbooks</a>
+      <a class="btn quiet" href="#"><PixelSprite name="mark" :size="2" /> Workbooks</a>
       <h1 class="sr">{{ state.name }}</h1>
       <input class="name" :value="state.name" aria-label="Workbook name" maxlength="120" @change="rename" @keydown.enter="($event.target as HTMLInputElement).blur()">
       <div class="end">

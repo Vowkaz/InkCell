@@ -48,10 +48,16 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .result { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); font: 450 13px/18px var(--font-sans); }
 .mark { padding: 3px var(--space-2); border: 0; background: var(--canary); color: var(--ink); font: 550 13px/18px var(--font-sans); cursor: pointer; }
 .mark:hover { text-decoration: underline; }
-.working { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-soft); font: 450 13px/18px var(--font-sans); }
-.working::before { content: ""; width: 24px; height: 10px; background: linear-gradient(90deg, var(--carbon) 60%, transparent 0) 0 0 / 8px 100%; animation: feed .8s linear infinite; }
-@keyframes feed { to { background-position: 8px 0; } }
-@media (prefers-reduced-motion: reduce) { .working::before { animation: none; } }
+.working { display: grid; justify-items: start; gap: var(--space-1); color: var(--ink-soft); font: 450 13px/18px var(--font-sans); }
+
+/* Pixel art: scenes of ASCII characters, and small sprites */
+.ascii { display: block; max-width: 100%; }
+.sprite { flex: none; }
+.answer .sprite { margin-right: var(--space-1); }
+@media (prefers-reduced-motion: no-preference) {
+  .sprite .eye { animation: blink 4s steps(1) infinite; }
+  @keyframes blink { 96% { opacity: 0; } }
+}
 
 /* Composer */
 .composer { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--sheet); border: 1px solid var(--edge); border-radius: var(--radius-1); }

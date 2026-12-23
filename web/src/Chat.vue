@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { BookState, Message, Revision } from '../../shared/types.ts'
+import { phases as scenes } from './art.ts'
+import AsciiScene from './AsciiScene.vue'
 import { countCells } from './changes.ts'
 import LoginNotice from './LoginNotice.vue'
+import PixelSprite from './PixelSprite.vue'
 
 const props = defineProps<{ state: BookState; selection: string; pending: boolean }>()
 const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean]; stop: []; show: [Revision]; revert: [number] }>()
@@ -59,9 +62,12 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
       <LoginNotice />
       <section v-for="t in turns" :key="t.key" class="request">
         <p v-if="t.asked" class="asked">{{ t.asked.text }}</p>
-        <div v-if="isLive(t)" class="working" role="status">{{ phases[state.turn!.phase] }}</div>
+        <div v-if="isLive(t)" class="working">
+          <AsciiScene :scene="scenes[state.turn!.phase]" :size="5" />
+          <span role="status">{{ phases[state.turn!.phase] }}</span>
+        </div>
         <template v-else-if="t.answer">
-          <p class="answer" :class="{ failed: t.answer.status === 'error' }">{{ t.answer.text }}</p>
+          <p class="answer" :class="{ failed: t.answer.status === 'error' }"><PixelSprite v-if="t.revision" name="check" :size="2" /><PixelSprite v-else-if="t.answer.status === 'error'" name="cross" :size="2" />{{ t.answer.text }}</p>
           <ul v-if="t.answer.steps.length" class="steps"><li v-for="(s, i) in t.answer.steps" :key="i">{{ s }}</li></ul>
           <div v-if="t.revision" class="result">
             <button v-if="t.cells" class="mark" @click="emit('show', t.revision)">{{ t.cells.toLocaleString() }} {{ t.cells === 1 ? 'cell' : 'cells' }} changed</button>
@@ -71,6 +77,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
         </template>
       </section>
       <div v-if="!turns.length" class="examples">
+        <PixelSprite name="idle" :size="6" />
         <p>Tell Claude what this workbook needs. For example:</p>
         <button v-for="s in examples" :key="s" @click="example(s)">{{ s }}</button>
       </div>

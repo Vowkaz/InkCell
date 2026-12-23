@@ -1,8 +1,10 @@
 /* Screens and pieces that only the app uses. */
-.home { max-width: 760px; margin: 0 auto; padding: var(--space-10) var(--space-4); }
-.home h1 { margin: 0 0 var(--space-1); font: 650 28px/32px var(--font-sans); letter-spacing: -.01em; }
+.home { max-width: 1040px; margin: 0 auto; padding: var(--space-10) var(--space-4); }
+.scape { display: block; width: 100%; image-rendering: pixelated; }
+.intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-4) 0 var(--space-6); }
+.intro p { margin: 0; color: var(--ink-soft); }
 .home > p { margin: 0 0 var(--space-6); color: var(--ink-soft); }
-.home .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-6); }
+.home .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .home.dropping { outline: 2px dashed var(--carbon); outline-offset: -8px; }
 .booklist { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
 .booklist li { display: flex; align-items: center; gap: var(--space-3); border-bottom: 1px solid var(--rule); }
@@ -41,6 +43,7 @@
 .spill { display: block; width: max-content; padding-right: var(--space-2); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
 .examples { display: grid; justify-items: start; gap: var(--space-2); }
+.examples .sprite { margin-bottom: var(--space-2); }
 .examples p { margin: 0 0 var(--space-1); }
 .examples button { padding: var(--space-1) 0; border: 0; background: none; color: var(--carbon); font-weight: 550; text-align: left; cursor: pointer; }
 .examples button:hover { text-decoration: underline; }

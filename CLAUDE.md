@@ -74,6 +74,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 
 - Leia `design-system/project/README.md` antes de mexer na tela. Use os tokens, nunca cores soltas no CSS.
 - Rosa é só da conversa, amarelo só do que mudou agora, azul-carbono da seleção e das ações.
+- Arte em pixels só na tela inicial, na conversa vazia e nas etapas do Claude: `web/src/scape.ts` (paisagem com dithering) e `web/src/art.ts` (3D em ASCII e desenhos). É código próprio, sem biblioteca; não copie componentes pagos. Precisa parar com `prefers-reduced-motion` e nunca ser a única forma de dizer algo.
 - Textos da interface em inglês. O Claude responde no idioma da pessoa.
 - Confira nos temas claro e escuro e em tela estreita.
 - `web/src/tokens.css` é gerado: não edite à mão.
