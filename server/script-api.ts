@@ -21,6 +21,8 @@ const { sheet, tabs, addTab, calc, find, log, reply } = (() => {
       fill: (source, target, options = {}) => call('fill', name, source, target, !!options.valuesOnly, options.sheet ?? name),
       clear: (range, options = {}) => call('clear', name, range, !!options.formats),
       sort: (range, by) => call('sort', name, range, [].concat(by).map(k => (typeof k === 'string' ? { column: k } : k))),
+      table: (...range) => call('table', name, ...range),
+      filter: (column, values) => call('filter', name, column, values ?? null),
       format: (range, style) => call('format', name, range, style),
       width: (columns, px) => call('width', name, columns, px),
       insertRows: (before, count = 1) => call('insert', name, 'rows', before, count),
@@ -52,6 +54,9 @@ export const API_DOC = `sheet(name) opens a tab:
   s.fill(source, target, options?)    copy like copy and paste, repeating the source; relative references adjust. { valuesOnly: true } pastes results, { sheet: "Other" } targets another tab
   s.clear(range, { formats: true }?)
   s.sort(range, [{ column: "B", descending: true }])   leave the header out of the range
+  s.table(range)                      makes a list the table of the tab, with its headers in the first row of the range. The app shows sort and filter buttons, a header and stripes, so do not colour those. One table per tab; a new range replaces it. s.table(null) removes it and keeps the cells
+  s.table()                           { range, filters: { B: number of rows it hides } } or null
+  s.filter("B", ["Paid", "Late"])     shows only the table rows with these values in that column, given as s.get returns them, "" for empty; null removes the filter. Hidden rows keep their data and still count in formulas
   s.format(range, { bold, italic, wrap, color: "#rrggbb", bg: "#rrggbb", align: "left" | "center" | "right", numFmt: Excel code })   null removes a property
   s.width("B:D", pixels)
   s.insertRows(beforeRow, count), s.deleteRows(firstRow, count)            rows are 1-based numbers

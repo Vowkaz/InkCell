@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import JSZip from 'jszip'
 import { expect, it } from 'vitest'
 import { display } from '../shared/format.ts'
 import { exportCsv, exportXlsx, importCsv, importXlsx } from '../server/files.ts'
@@ -44,4 +45,48 @@ it('reads Brazilian csv files in either encoding', () => {
 it('round-trips csv', () => {
   const src = 'a,"b,1","l1\nl2"\r\n1.5,2026-01-31,007'
   expect(exportCsv(importCsv(Buffer.from(src), 'x').snapshot, 'x')).toBe('\uFEFF' + src)
+})
+
+const LIST = [['Name', 'City', 'When'], ['Bia', 'Natal', '2026-01-31'], ['Ana', 'Recife', '2026-02-01'], ['Caio', '', '2026-02-01'], ['Davi', 'A & <B>', '2026-03-01']]
+const listed = (cells: (string | number)[][]) => {
+  const w = new Workbook(Workbook.empty())
+  w.setCells('Sheet1', 'B2', cells); w.setTable('Sheet1', w.range('Sheet1', 'B2:D6'))
+  return w
+}
+
+it('round-trips a table with its filters', async () => {
+  const w = listed(LIST)
+  w.setFilter('Sheet1', 2, { keep: false, values: ['Natal'] }); w.setFilter('Sheet1', 3, { keep: true, values: ['2026-02-01', '2026-03-01'] })
+  const xlsx = await exportXlsx(w.snapshot())
+  const f = new ExcelJS.Workbook(); await f.xlsx.load(xlsx as never)
+  expect([2, 3, 4, 5, 6].map(r => !!f.worksheets[0].getRow(r).hidden)).toEqual([false, true, false, false, false])
+  const back = new Workbook((await importXlsx(xlsx)).snapshot)
+  expect(back.tabInfo()[0].table).toEqual({ r1: 1, c1: 1, r2: 5, c2: 3, filters: { 2: { keep: true, values: ['Recife', '', 'A & <B>'] }, 3: { keep: true, values: ['2026-02-01', '2026-03-01'] } } })
+  expect(back.hiddenRows('Sheet1')).toEqual(w.hiddenRows('Sheet1'))
+})
+
+it('keeps only the filter when the headers cannot be those of an Excel table', async () => {
+  for (const heads of [['Name', 'name', 'When'], ['Name', '', 'When'], [2025, 'City', 'When'], ['Name', 'Ci\nty', 'When']]) {
+    const w = listed([heads, ...LIST.slice(1)])
+    w.setFilter('Sheet1', 2, { keep: true, values: ['Natal'] })
+    const xlsx = await exportXlsx(w.snapshot())
+    const f = new ExcelJS.Workbook(); await f.xlsx.load(xlsx as never)
+    expect(f.worksheets[0].getTables()).toHaveLength(0)
+    const back = new Workbook((await importXlsx(xlsx)).snapshot)
+    expect(back.tabInfo()[0].table).toEqual(w.tabInfo()[0].table)
+    expect(back.view('Sheet1', { r1: 1, r2: 1, c1: 1, c2: 3 })[0].map(c => c.v)).toEqual(heads.map(h => h || null))
+  }
+})
+
+it('opens filters by rules it does not know, from the rows left on screen', async () => {
+  const w = listed(LIST)
+  w.setFilter('Sheet1', 2, { keep: true, values: ['Recife'] })
+  const zip = await JSZip.loadAsync(await exportXlsx(w.snapshot()))
+  const path = 'xl/tables/table1.xml'
+  const xml = await zip.file(path)!.async('string')
+  for (const rule of ['<top10 val="1"/>', '<dynamicFilter type="aboveAverage"/>', '<filters><dateGroupItem year="2026" dateTimeGrouping="year"/></filters>', '<customFilters><customFilter operator="greaterThan" val="1"/></customFilters>']) {
+    zip.file(path, xml.replace(/<filters>.*<\/filters>/, rule))
+    const { snapshot } = await importXlsx(await zip.generateAsync({ type: 'nodebuffer' }))
+    expect(new Workbook(snapshot).hiddenRows('Sheet1'), rule).toEqual([[2, 2], [4, 5]])
+  }
 })

@@ -7,18 +7,19 @@ Planilha local em que o Claude faz as edições. A pessoa olha para a planilha, 
 A interface funciona como um talão de formulário com vias coloridas. Cada cor de papel diz de quem é aquele espaço.
 
 - **Via branca (`sheet`)**: a planilha. Fica neutra para que os dados e as cores da própria planilha apareçam.
-- **Via rosa (`rose`)**: a conversa com o Claude. Fora da paisagem da tela inicial, nenhuma outra parte usa rosa.
-- **Via amarela (`canary`)**: o que o último pedido mudou. Se está amarelo, foi alterado agora.
+- **Bloco de notas (`note`)**: a conversa com o Claude, em amarelo bem claro, inclusive o campo de escrever. Nenhuma outra parte usa esta cor.
+- **Via amarela (`canary`)**: o que o último pedido mudou. É um amarelo forte: célula nessa cor foi alterada agora.
 - **Azul-carbono (`carbon`)**: a mão da pessoa. É a cor da seleção, do foco, do botão principal e do pedido que ela escreveu.
 
-Entre a planilha e a conversa há uma linha perfurada, como a de um talão. Ela só aparece nesse lugar.
+A conversa flutua sobre a planilha e tem uma linha perfurada no topo, como a de um bloco. Ela só aparece nesse lugar.
 
 ## Cores
 
-- Use `ink` para textos e `ink-soft` para apoio, sobre `sheet`, `frame` e `rose`. Sobre `canary` e `carbon-wash`, use só `ink`.
+- Use `ink` para textos e `ink-soft` para apoio, sobre `sheet`, `frame` e `note`. Sobre `canary` e `carbon-wash`, use só `ink`.
 - `canary` significa "mudou agora". Não use em botões, avisos ou destaques de texto.
 - `alert` vem sempre com uma frase que explica o erro. A cor sozinha não basta.
 - O tema segue o aparelho, e `[ Theme: auto ]` alterna entre automático, claro e escuro. No código, leia `dark` de `web/src/theme.ts`, nunca `prefers-color-scheme`.
+- No tema escuro, as cores das células são convertidas só na tela (`web/src/shade.ts`): o tom fica, fundos claros escurecem e o texto mantém contraste de 4,5. O arquivo guarda as cores originais.
 - `rule` é só para linhas da grade. Campos e botões usam `edge`, que tem contraste suficiente para mostrar o controle.
 
 ## Tipografia
@@ -29,7 +30,7 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o conteúdo das célu
 
 - Tudo tem canto reto. O que flutua tem borda `ink` e a sombra dura `shadow-float`. Nada mais tem sombra.
 - Uma coluna cresce para mostrar o número inteiro, porque um número cortado parece outro. Isso é só na tela: a largura salva não muda.
-- Até 860px, aparece a planilha ou a conversa, uma por vez, e a coluna A fica fixa. Controles têm 44px de altura e campos, 16px de letra.
+- Até 860px, aparece a planilha ou a conversa, uma por vez, e a coluna A fica fixa. Botões têm 32px de altura e campos, 16px de letra, porque o celular dá zoom em campos menores.
 - A planilha é densa (linhas de 28px). A conversa é folgada (`space-6` entre pedidos).
 
 ## Arte em pixels

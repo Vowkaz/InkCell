@@ -53,7 +53,7 @@
 .menu button:hover { background: var(--ink); color: var(--sheet); }
 .formula { display: flex; align-items: center; gap: var(--space-3); height: 40px; padding: 0 var(--space-3); border-bottom: 1px solid var(--rule); font: 400 13px/18px var(--font-mono); }
 .formula b { flex: none; min-width: 72px; font-weight: 400; color: var(--ink-soft); }
-.formula button { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.formula .content { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; text-align: left; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroller { position: relative; overflow: auto; outline: none; user-select: none; overscroll-behavior: contain; }
 .scroller:focus-visible { outline: 2px solid var(--carbon); outline-offset: -2px; }
 .canvas { position: relative; }
@@ -62,6 +62,7 @@
 .heads .colhead, .line .cell, .line .celledit { position: absolute; top: 0; }
 .heads .corner { position: sticky; left: 0; z-index: 2; }
 .line { position: absolute; left: 0; height: 28px; }
+.line.frozen { top: 28px; }
 .line .rowhead { position: sticky; left: 0; z-index: 2; }
 .line .celledit { z-index: 1; }
 /* The first column on a narrow screen. Its background is only a base, so a cell's own colour still wins. */
@@ -95,6 +96,22 @@ dialog header { position: sticky; top: 0; display: flex; align-items: center; ju
 dialog h2.rule { flex: 1; color: var(--ink); }
 dialog .body { padding: var(--space-4); }
 dialog .body p { margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
+/* Opens under a column header, so the sheet behind it stays in view. */
+.tablemenu { width: min(320px, calc(100vw - 32px)); max-height: min(520px, calc(100dvh - 16px)); }
+.tablemenu::backdrop { background: transparent; }
+.tablemenu .body { display: grid; justify-items: start; gap: var(--space-1); padding: 0 var(--space-4) var(--space-4); }
+.tablemenu .body p { margin: 0; color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+.tablemenu .primary { justify-self: end; }
+.field { width: 100%; min-height: 36px; margin-top: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--edge); border-radius: var(--radius-1); background: var(--sheet); }
+.marks { display: flex; gap: var(--space-2); }
+.checks { width: 100%; max-height: 168px; margin: 0; padding: 0; overflow-y: auto; list-style: none; font: 400 13px/18px var(--font-mono); }
+.checks label { position: relative; display: flex; gap: 1ch; padding: 5px var(--space-1); cursor: pointer; }
+.checks label::before { content: '[ ]' / ''; white-space: pre; }
+.checks label:has(:checked)::before { content: '[x]' / ''; }
+.checks label:hover { background: var(--frame); }
+.checks label:has(:focus-visible) { outline: 2px solid var(--carbon); outline-offset: -2px; }
+.checks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checks small { color: var(--ink-soft); font: inherit; }
 dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .versions { margin: 0; padding: 0; list-style: none; }
 .versions li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--rule); }
@@ -106,9 +123,11 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 @media (max-width: 860px) {
   .topbar { padding: 0 var(--space-1); gap: 0; }
   .topbar .end { gap: 0; }
-  .name { font-size: 16px; min-height: 44px; }
-  .menu a, .menu button, .menu .lang { min-height: 44px; display: flex; align-items: center; }
-  .formula { height: 44px; }
+  .name { font-size: 16px; min-height: 32px; }
+  .menu a, .menu button, .menu .lang { min-height: 36px; display: flex; align-items: center; }
+  .formula { height: 36px; }
+  .checks label { padding: 9px var(--space-1); }
+  .field { font-size: 16px; }
   .formula b { min-width: 48px; }
   .script summary { padding: var(--space-2) 0; }
 }

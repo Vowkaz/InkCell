@@ -33,6 +33,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .colhead.on, .rowhead.on { background: var(--carbon-wash); color: var(--ink); }
 .cell { flex: none; height: 28px; padding: 4px var(--space-2); border: solid var(--rule); border-width: 0 1px 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: cell; }
 .cell.num { text-align: right; }
+/* A table: its header, and every other row. A colour of the cell itself wins. */
+.cell.th { padding-right: 32px; background-color: var(--frame); font-weight: 650; box-shadow: inset 0 -2px 0 var(--edge); }
+.cell.band { background-color: color-mix(in srgb, var(--frame) 55%, var(--sheet)); }
+.thmenu { position: absolute; top: 0; right: 0; height: 25px; padding: 0 2px; border: 0; background: var(--frame); color: var(--ink); font: 550 13px/18px var(--font-mono); cursor: pointer; }
+.thmenu::before { content: '[' / ''; }
+.thmenu::after { content: ']' / ''; }
+.thmenu:hover { background: var(--ink); color: var(--sheet); }
+.thmenu.on { background: var(--carbon); color: var(--on-carbon); }
 .cell.err { color: var(--alert); font-weight: 600; }
 .cell.in { background-color: var(--carbon-wash); color: var(--ink); }
 .cell.changed { background-color: var(--canary); color: var(--ink); }
@@ -61,6 +69,15 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tab::after { content: ']' / ''; margin-left: 4px; }
 .tab[aria-selected=true]::before, .tab[aria-selected=true]::after, .tab[aria-current=true]::before, .tab[aria-current=true]::after { color: var(--carbon); }
 .tab:focus-visible { outline-offset: -3px; }
+
+/* Totals of the selection, beside the tabs. Each one copies its value. */
+.sheetfoot { display: flex; min-width: 0; background: var(--frame); }
+.sheetfoot .tabbar { flex: 1; min-width: 120px; }
+.stats { display: flex; align-items: center; gap: var(--space-2); max-width: 75%; padding: 0 var(--space-2); overflow-x: auto; border-top: 1px solid var(--rule); color: var(--ink-soft); font: 400 13px/18px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats button { flex: none; align-self: stretch; padding: 0 var(--space-1); border: 0; background: none; cursor: pointer; }
+.stats b { color: var(--ink); font-weight: 550; }
+.stats button:hover, .stats button:hover b { background: var(--ink); color: var(--sheet); }
+.stats button:focus-visible { outline-offset: -3px; }
 
 /* Request: what the person asked, what Claude did, what it said */
 .request { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
@@ -94,7 +111,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 
 /* Composer */
-.composer { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--sheet); }
+.composer { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--note); }
 .composer:focus-within { border: 1px solid var(--carbon); }
 .composer .ask { display: flex; gap: 1ch; }
 .composer .ask::before { content: '>' / ''; color: var(--carbon); font-weight: 700; }
@@ -103,36 +120,54 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .composer .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .composer .row > :last-child { margin-left: auto; }
 .ref { justify-self: start; padding: 2px var(--space-2); background: var(--carbon-wash); color: var(--ink); font: 400 13px/18px var(--font-mono); }
-.pick { min-height: 36px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: var(--sheet); font: 550 14px/20px var(--font-mono); cursor: pointer; }
+.pick { min-height: 36px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: var(--note); font: 550 14px/20px var(--font-mono); cursor: pointer; }
 .pick:hover { border-color: var(--edge); }
 
 /* App shell */
-.shell { display: grid; grid-template: 52px minmax(0, 1fr) / minmax(0, 1fr) 400px; height: 100dvh; }
+.shell { display: grid; grid-template: 52px minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); background: var(--frame); border-bottom: 1px solid var(--rule); }
 .topbar h1 { margin: 0; font: 650 16px/22px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .end { display: flex; gap: var(--space-2); margin-left: auto; }
 /* The column is bounded, or a long formula would push the grid over the conversation. */
 .sheetpane { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; background: var(--sheet); }
-/* The perforation: holes punched along the edge of the rose copy, showing the sheet behind. */
-.chat { display: grid; grid-template-rows: 40px minmax(0, 1fr) auto; min-width: 0; padding-left: 10px;
-  background: radial-gradient(circle at 5px 6px, var(--sheet) 2.5px, transparent 3px) 0 0 / 10px 12px repeat-y, var(--rose); }
-.chat > .rule { align-self: center; padding: 0 var(--space-4); color: var(--ink); }
+/* The conversation floats over the sheet, like a notepad. The perforation along its top shows the sheet behind. */
+.chat { position: fixed; z-index: 5; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 400px; height: min(640px, calc(100dvh - 128px)); padding-top: 10px; border: 1px solid var(--ink); box-shadow: var(--shadow-float);
+  background: radial-gradient(circle at 6px 5px, var(--sheet) 2.5px, transparent 3px) 0 0 / 12px 10px repeat-x, var(--note); }
+.chat > header { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2) 0 var(--space-4); }
+.chat > header .rule { flex: 1; min-width: 0; padding: var(--space-2) 0; color: var(--ink); }
+.chat .grip { padding: 0; border: 0; background: none; font: inherit; cursor: inherit; }
+.chat .rule:has(.grip) { cursor: grab; touch-action: none; user-select: none; }
+.chat .rule:has(.grip):active { cursor: grabbing; }
+.chat .rule:has(.grip:focus-visible) { outline: 2px solid var(--carbon); }
+.chat .grip:focus-visible { outline: none; }
+.chat .rule [role=status] { margin-left: -1ch; }
+.chat.folded { height: auto; }
+.chat.folded > .talk, .chat.folded > .foot { display: none; }
 .talk { overflow-y: auto; padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-6); }
 .talk .request + .request { padding-top: var(--space-6); border-top: 1px dashed var(--ink-soft); }
 .chat .foot { padding: var(--space-3) var(--space-4) var(--space-4); }
 /* Narrow screens show the sheet or the conversation, one at a time, and `switch` changes between them. */
 .switch, .narrow { display: none; }
 @media (max-width: 860px) {
-  .shell { grid-template: 52px minmax(0, 1fr) 52px / minmax(0, 1fr); }
+  .shell { grid-template: 44px minmax(0, 1fr) 40px / minmax(0, 1fr); }
   .sheetpane, .chat { grid-area: 2 / 1; }
   /* Hidden but still laid out, so each one keeps its scroll position. */
   .shell[data-pane=chat] .sheetpane, .shell[data-pane=sheet] .chat { visibility: hidden; }
-  .chat { padding: 10px 0 0; background: radial-gradient(circle at 6px 5px, var(--sheet) 2.5px, transparent 3px) 0 0 / 12px 10px repeat-x, var(--rose); }
+  .chat { position: static; width: auto; height: auto; border: 0; box-shadow: none; }
+  .chat .foot { padding: var(--space-2); }
+  .composer { padding: var(--space-2) var(--space-3); }
+  .composer textarea { min-height: 44px; }
   .switch { grid-area: 3 / 1; display: grid; grid-template-columns: 1fr 1fr; background: var(--frame); border-top: 1px solid var(--rule); }
   .switch .tab:last-child { border-right: 0; }
   .switch .tab[aria-current=true] { background: var(--sheet); color: var(--ink); box-shadow: inset 0 3px 0 var(--carbon); }
-  .tabbar { height: 44px; }
-  .btn, .pick, .mark, .ref { min-height: 44px; }
+  .tabbar { height: 36px; }
+  .sheetfoot { flex-direction: column-reverse; }
+  .sheetfoot .tabbar { flex: none; }
+  .stats { max-width: none; height: 36px; }
+  .thmenu { padding: 0 9px; }
+  .cell.th { padding-right: 46px; }
+  .btn, .pick { min-height: 32px; }
+  .btn, .tab { font-size: 13px; }
   .wide { display: none; }
   .narrow { display: revert; }
   /* Smaller fields make phones zoom in when they get the focus. */

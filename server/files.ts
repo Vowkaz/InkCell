@@ -1,8 +1,11 @@
 import ExcelJS from 'exceljs'
 import { splitDelimited } from '../shared/delimited.ts'
+import { colName, parseRange, rectName } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { Raw, Snapshot, Style } from '../shared/types.ts'
-import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
+import type { Raw, Rect, Snapshot, Style } from '../shared/types.ts'
+import { filterKey, MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
+import './xlsx-filters.ts'
+import type { AutoFilter, FilterColumn } from './xlsx-filters.ts'
 
 export interface Imported { snapshot: Snapshot; warnings: string[] }
 
@@ -65,10 +68,42 @@ export async function importXlsx(data: Buffer): Promise<Imported> {
   if (!snapshot.tabs.length) throw new Error('This file has no sheets.')
 
   const wb = new Workbook(snapshot)
+  file.worksheets.forEach((ws, i) => { snapshot.tabs[i].table = readTable(ws, wb) })
   const broken = goodFormulas.filter(({ tab, r, c }) => wb.view(tab, { r1: r, r2: r, c1: c, c2: c })[0][0].e).length
   wb.destroy()
   if (broken) warnings.add(`${broken} formula${broken === 1 ? '' : 's'} could not be calculated here and show${broken === 1 ? 's' : ''} an error. Ask Claude to rewrite ${broken === 1 ? 'it' : 'them'}.`)
   return { snapshot, warnings: [...warnings] }
+}
+
+/** The largest table of a sheet, or its filter, which is what Google Sheets writes. A tab here has one. */
+function readTable(ws: ExcelJS.Worksheet, wb: Workbook): Snapshot['tabs'][number]['table'] {
+  const used = wb.tabInfo().find(t => t.name === ws.name)!
+  const models = Object.values((ws as unknown as { tables: Record<string, { model: { autoFilterRef?: string; filterColumns?: FilterColumn[] } }> }).tables ?? {}).map(t => t.model)
+  const found: { x: Rect; columns: FilterColumn[] }[] = []
+  const add = (ref: string | undefined, columns: FilterColumn[] = []) => {
+    if (!ref) return
+    const x = parseRange(ref, used)
+    x.r2 = Math.min(x.r2, used.rows - 1); x.c2 = Math.min(x.c2, used.cols - 1)
+    if (x.r2 > x.r1 && x.c2 >= x.c1) found.push({ x, columns })
+  }
+  for (const m of models) add(m.autoFilterRef, m.filterColumns)
+  const own = ws.autoFilter as unknown as AutoFilter | undefined
+  add(own?.ref, own?.columns)
+  const size = ({ x }: { x: Rect }) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
+  const best = found.sort((a, b) => size(b) - size(a))[0]
+  if (!best) return undefined
+  const { x, columns } = best
+  const filters: Record<number, { keep: boolean; values: string[] }> = {}
+  for (const { colId, filters: listed, blank, rule } of columns) {
+    const c = x.c1 + Number(colId)
+    if (!rule || !(c <= x.c2)) continue
+    const names = new Set(listed?.map(f => f.val))
+    // Excel also filters by rules and dates. The rows it left on screen say what those let through.
+    const cells = wb.view(ws.name, { r1: x.r1 + 1, r2: x.r2, c1: c, c2: c }).map(([v], i) => ({ key: filterKey(v), hidden: !!ws.getRow(x.r1 + 2 + i).hidden }))
+    const values = new Set(cells.filter(v => !v.hidden || (v.key ? names.has(v.key) : blank)).map(v => v.key))
+    if (cells.some(v => !values.has(v.key))) filters[c] = { keep: true, values: [...values] }
+  }
+  return { ...x, filters }
 }
 
 /** Sparse arrays become plain ones, so a stored snapshot equals a live one. */
@@ -80,13 +115,37 @@ function dense(tab: Snapshot['tabs'][number]) {
 
 const hex = (argb?: string) => (argb && /^[0-9a-f]{8}$/i.test(argb) ? `#${argb.slice(2).toLowerCase()}` : undefined)
 
+/** Excel repairs a file whose table has headers that are empty, repeated, or not plain text. Those lists get only the filter. */
+function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters, ...x }: NonNullable<Snapshot['tabs'][number]['table']>, name: string) {
+  const columns = Array.from({ length: x.c2 - x.c1 + 1 }, (_, i): FilterColumn => {
+    const filter = filters[x.c1 + i]
+    if (!filter) return { colId: `${i}`, filterButton: true }
+    const all = [...new Set(wb.view(tab, { r1: x.r1 + 1, r2: x.r2, c1: x.c1 + i, c2: x.c1 + i }).map(([v]) => filterKey(v)))]
+    const listed = new Set(filter.values)
+    const shown = all.filter(v => listed.has(v) === filter.keep)
+    return { colId: `${i}`, filterButton: true, filters: shown.filter(v => v).map(val => ({ val })), blank: shown.includes('') }
+  })
+  const heads = wb.view(tab, { ...x, r2: x.r1 })[0]
+  const names = heads.map(h => String(h.v ?? ''))
+  const good = heads.every((h, i) => typeof h.v === 'string' && !h.f && h.v.trim() && h.v.length <= 255 && !/[\r\n\t]/.test(h.v) && names.findIndex(n => n.toLowerCase() === names[i].toLowerCase()) === i)
+  if (!good) {
+    ws.autoFilter = { ref: rectName(x), columns: columns.filter(c => c.filters) } satisfies AutoFilter as never
+    return
+  }
+  ws.addTable({
+    name, ref: `${colName(x.c1)}${x.r1 + 1}`, headerRow: true, style: { theme: 'TableStyleMedium2', showRowStripes: true },
+    columns: columns.map((c, i) => ({ ...c, name: names[i] })) as never, rows: Array.from({ length: x.r2 - x.r1 }, () => []),
+  })
+}
+
 export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
   const wb = new Workbook(snap)
   const file = new ExcelJS.Workbook()
-  for (const t of wb.tabInfo()) {
+  for (const [i, t] of wb.tabInfo().entries()) {
     const ws = file.addWorksheet(t.name)
     for (const [c, px] of Object.entries(t.widths)) ws.getColumn(Number(c) + 1).width = (px - 5) / 7
     if (!t.rows || !t.cols) continue
+    if (t.table) writeTable(ws, wb, t.name, t.table, `Table${i + 1}`)
     wb.view(t.name, { r1: 0, c1: 0, r2: t.rows - 1, c2: t.cols - 1 }).forEach((row, r) => row.forEach(({ v, f, e, s }, c) => {
       if (v === null && !f && !s) return
       const cell = ws.getCell(r + 1, c + 1)
@@ -98,6 +157,7 @@ export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
       if (s.align || s.wrap) cell.alignment = { horizontal: s.align, wrapText: s.wrap }
       if (s.numFmt) cell.numFmt = s.numFmt
     }))
+    for (const [a, b] of wb.hiddenRows(t.name)) for (let r = a; r <= b; r++) ws.getRow(r + 1).hidden = true
   }
   wb.destroy()
   return Buffer.from(await file.xlsx.writeBuffer())

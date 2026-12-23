@@ -145,3 +145,83 @@ it('handles 10,000 rows', () => {
   expect(vals(w, 'C1')).toEqual([[19998]])
   expect(w.search('item 9999')).toHaveLength(1)
 }, 20_000)
+
+describe('tables', () => {
+  const LIST = [['Name', 'City', 'Value'], ['Bia', 'Natal', 800], ['Ana', 'Recife', 1200], ['Caio', 'Natal', null], ['Davi', 'recife', 50]]
+  const list = () => { const w = make(LIST); w.setTable(T, w.range(T, 'A1:C5')); return w }
+  const table = (w: Workbook) => w.tabInfo()[0].table
+  const only = (...values: string[]) => ({ keep: true, values })
+
+  it('finds the list around a cell, without its title and total', () => {
+    const w = make([['Sales 2026'], ...LIST, [null, 'Total', '=SUM(C3:C6)'], [], ['Note']])
+    expect(w.detectTable(T, w.range(T, 'B4'))).toEqual({ r1: 1, c1: 0, r2: 5, c2: 2 })
+    expect(w.detectTable(T, w.range(T, 'A2:B4'))).toEqual({ r1: 1, c1: 0, r2: 3, c2: 1 })
+    expect(() => w.detectTable(T, w.range(T, 'H20'))).toThrow(/No list was found/)
+    expect(() => w.setTable(T, w.range(T, 'A2:C2'))).toThrow(/No list was found/)
+  })
+  it('keeps a running total in the last row as data', () => {
+    const w = make([['V', 'Sum'], [1, '=SUM(A$2:A2)'], [2, '=SUM(A$2:A3)'], [3, '=SUM(A$2:A4)']])
+    expect(w.detectTable(T, w.range(T, 'A1')).r2).toBe(3)
+  })
+  it('sorts whole rows and leaves the header', () => {
+    const w = list()
+    w.sortTable(T, 2, true)
+    expect(vals(w, 'A1:C5')).toEqual([LIST[0], LIST[2], LIST[1], LIST[4], LIST[3]])
+  })
+  it('hides rows by value, on more than one column, and brings them back', () => {
+    const w = list()
+    w.setFilter(T, 1, only('Natal'))
+    expect(w.hiddenRows(T)).toEqual([[2, 2], [4, 4]])
+    w.setFilter(T, 2, { keep: false, values: [''] })
+    expect(w.hiddenRows(T)).toEqual([[2, 4]])
+    expect(w.visibleRows(T, 0, 6)).toEqual([0, 1, 5, 6])
+    w.setFilter(T, 1, null); w.setFilter(T, 2, null)
+    expect(w.hiddenRows(T)).toEqual([])
+    expect(() => w.setFilter(T, 7, only('x'))).toThrow(/outside the table/)
+  })
+  it('lists the values of a column, blanks last', () => {
+    const w = list()
+    expect(w.columnValues(T, 1, '', 10)).toEqual({ total: 3, values: [{ key: 'Natal', cell: { v: 'Natal' }, count: 2 }, { key: 'recife', cell: { v: 'recife' }, count: 1 }, { key: 'Recife', cell: { v: 'Recife' }, count: 1 }] })
+    expect(w.columnValues(T, 2, '', 10).values.map(x => x.key)).toEqual(['50', '800', '1200', ''])
+    expect(w.columnValues(T, 1, 'REC', 1)).toMatchObject({ total: 2, values: [{ count: 1 }] })
+  })
+  it('adds up a selection, without hidden rows', () => {
+    const w = list()
+    expect(w.stats(T, w.range(T, 'A1:C9'))).toEqual({ count: 14, numbers: 3, sum: 2050, min: 50, max: 1200 })
+    w.setFilter(T, 1, only('Natal'))
+    expect(w.stats(T, w.range(T, 'C2:C5'))).toMatchObject({ count: 1, sum: 800 })
+    expect(w.stats(T, w.range(T, 'H1:J9'))).toEqual({ count: 0, numbers: 0 })
+  })
+  it('keeps the format of a selection when it has only one, and does not add up dates', () => {
+    const w = make([[1, '2026-01-31'], [2, '2026-02-01'], ['=1/0', null]])
+    w.format(T, 'A1:A2', { numFmt: '0.00' })
+    expect(w.stats(T, w.range(T, 'A1:A3'))).toEqual({ count: 3, numbers: 2, sum: 3, min: 1, max: 2, numFmt: '0.00' })
+    const dates = w.stats(T, w.range(T, 'B1:B2'))
+    expect(dates).toMatchObject({ min: 46053, max: 46054, numFmt: 'yyyy-mm-dd' }); expect(dates.sum).toBeUndefined()
+    expect(w.stats(T, w.range(T, 'A1:B2')).numFmt).toBeUndefined()
+  })
+  it('moves with inserted and deleted rows and columns', () => {
+    const w = list()
+    w.setFilter(T, 1, only('Natal'))
+    w.insert(T, 'rows', 0, 2); w.insert(T, 'columns', 1, 1); w.insert(T, 'rows', 4, 1)
+    expect(table(w)).toEqual({ r1: 2, c1: 0, r2: 7, c2: 3, filters: { 2: only('Natal') } })
+    w.remove(T, 'columns', 2, 1); w.remove(T, 'rows', 0, 2)
+    expect(table(w)).toEqual({ r1: 0, c1: 0, r2: 5, c2: 2, filters: {} })
+    w.remove(T, 'rows', 0, 1)
+    expect(table(w)).toBeUndefined()
+  })
+  it('takes in a row typed right below, but not a total', () => {
+    const w = list()
+    const type = (start: string, value: Raw) => { w.setCells(T, start, [[value]]); w.growTable(T, w.range(T, start)) }
+    type('A6', 'Eva'); type('B7', 'Lima'); expect(table(w)?.r2).toBe(6)
+    type('A8', 'Total'); type('C8', 10); type('A10', 'Far'); type('F8', 'Beside')
+    expect(table(w)?.r2).toBe(6)
+  })
+  it('survives a snapshot, and old snapshots have none', () => {
+    const w = list()
+    w.setFilter(T, 1, only('Natal'))
+    const again = new Workbook(JSON.parse(JSON.stringify(w.snapshot())))
+    expect(again.tabInfo()).toEqual(w.tabInfo()); expect(again.hiddenRows(T)).toEqual([[2, 2], [4, 4]])
+    expect(table(new Workbook(Workbook.empty()))).toBeUndefined()
+  })
+})

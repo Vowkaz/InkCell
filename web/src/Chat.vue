@@ -4,6 +4,7 @@ import type { BookState, Message, Revision } from '../../shared/types.ts'
 import { phases as scenes } from './art.ts'
 import AsciiScene from './AsciiScene.vue'
 import { countCells } from './changes.ts'
+import { useFloat } from './float.ts'
 import { fromServer, t } from './lang.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
@@ -51,8 +52,20 @@ function send() {
 function enter(e: KeyboardEvent) { if (!e.shiftKey && !e.isComposing) { e.preventDefault(); send() } }
 function example(s: string) { text.value = s; box.value?.focus() }
 
+const panel = useTemplateRef('panel')
+const { floating, folded, spot, down, drag, drop, nudge, toggle } = useFloat(panel)
+/** An answer that arrived while the window was folded. */
+const news = ref(false)
+watch(() => !!props.state.turn, (on, was) => { news.value = was && !on && folded.value })
+watch(folded, async on => {
+  if (on) return
+  news.value = false
+  await nextTick()
+  if (pinned && talk.value) talk.value.scrollTop = talk.value.scrollHeight
+})
+
 let pinned = true
-const onScroll = () => { const el = talk.value!; pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
+const onScroll = () => { if (folded.value) return; const el = talk.value!; pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }
 watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, old) => {
   if (now[0] !== old?.[0]) pinned = true
   await nextTick()
@@ -61,8 +74,14 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
 </script>
 
 <template>
-  <aside class="chat" :aria-label="t.chatLabel">
-    <h2 class="rule">{{ t.chat }}</h2>
+  <aside ref="panel" class="chat" :class="{ folded }" :style="floating ? { left: `${spot.x}px`, top: `${spot.y}px` } : undefined" :aria-label="t.chatLabel">
+    <header>
+      <h2 class="rule" @pointerdown="down" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
+        <button v-if="floating" type="button" class="grip" :title="t.move" @keydown="nudge">{{ t.chat }}</button><template v-else>{{ t.chat }}</template>
+        <span v-if="folded" role="status">{{ state.turn ? t.working : news ? t.finished : '' }}</span>
+      </h2>
+      <button v-if="floating" type="button" class="btn quiet" :aria-expanded="!folded" @click="toggle">{{ folded ? t.expand : t.minimize }}</button>
+    </header>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
       <LoginNotice />
       <section v-for="x in turns" :key="x.key" class="request">

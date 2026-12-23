@@ -1,6 +1,6 @@
 import { colName, rectName } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { CellView, Raw, Rect } from '../shared/types.ts'
+import type { CellView, Raw, Rect, TabInfo } from '../shared/types.ts'
 import type { Workbook } from './workbook.ts'
 
 /** Tabs up to this many characters are shown whole; larger ones as a sample and a profile of each column. */
@@ -50,11 +50,18 @@ function profile(wb: Workbook, tab: string, rows: number, c: number): string {
   return `${colName(c)}: ${parts.join('; ')}`
 }
 
+/** Where the table of a tab is, and which columns hide rows from the person now. */
+function about({ table }: TabInfo): string {
+  if (!table) return ''
+  const by = Object.keys(table.filters).map(c => colName(Number(c)))
+  return ` table="${rectName(table)}"${by.length ? ` filtered_by="${by.join(' ')}"` : ''}`
+}
+
 /** What Claude is told about the workbook before it writes a script. */
 export function describe(wb: Workbook, selection?: { tab: string; range: Rect }): string {
   let room = WHOLE * 2
   const out = wb.tabInfo().map(t => {
-    const head = `<tab name=${JSON.stringify(t.name)} rows="${t.rows}" columns="${t.cols}">`
+    const head = `<tab name=${JSON.stringify(t.name)} rows="${t.rows}" columns="${t.cols}"${about(t)}>`
     if (!t.rows || !t.cols) return `${head}empty</tab>`
     const all = { r1: 0, c1: 0, r2: t.rows - 1, c2: Math.min(t.cols, MAX_COLS_SHOWN) - 1 }
     if (room < 2000) return `${head}not shown</tab>`

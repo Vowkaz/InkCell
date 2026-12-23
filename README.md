@@ -23,6 +23,8 @@ Open http://localhost:4680.
 - The Claude that reads the workbook has no tools, and your hooks and plugins are off. Scripts run in an isolated interpreter (QuickJS) that only reaches the workbook: no files, network or shell.
 - A request is saved whole or not at all. If it fails or you stop it, the workbook stays as it was.
 - For a quick fix by hand, select a cell and type, or double-click it to edit what is there. You can also paste cells from another spreadsheet, and Delete empties the selection. Each of these can be undone.
+- **Table** turns the selection, or the list around the selected cell, into a table: the header stays in view, and each column gets a menu to sort and filter. Lists that Claude creates start as tables. Hidden rows stay in the file and still count in formulas. Each tab holds one table.
+- Select two or more cells to see their sum, average, count, minimum and maximum below the sheet. Rows hidden by a filter are left out. Click a value to copy it.
 - Files: `.xlsx` and `.csv`, in and out. Images, charts, macros and merged cells are not kept.
 
 ## Language and theme

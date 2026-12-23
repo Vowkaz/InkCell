@@ -107,6 +107,28 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
     try { books.clear(id, b.tab, b.range) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message) }
     return reply.code(204).send()
   })
+  /** What the person does to a table. The model explains what is wrong with a request, such as a column outside it. */
+  const change = (path: string, run: (id: number, body: unknown) => void) => app.post(`/api/books/:id/${path}`, async (req, reply) => {
+    const { id } = Id.parse(req.params)
+    try { run(id, req.body) } catch (e) { throw e instanceof UserError || e instanceof z.ZodError ? e : new UserError((e as Error).message) }
+    return reply.code(204).send()
+  })
+  const Column = z.object({ tab: z.string(), c: n.max(MAX_COLS - 1) })
+  change('table', (id, body) => { const b = z.object({ tab: z.string(), range: RectShape.nullable() }).parse(body); books.table(id, b.tab, b.range) })
+  change('sort', (id, body) => { const b = Column.extend({ descending: z.boolean() }).parse(body); books.sort(id, b.tab, b.c, b.descending) })
+  change('filter', (id, body) => {
+    const b = Column.extend({ filter: z.object({ keep: z.boolean(), values: z.array(z.string().max(32_767)).max(MAX_ROWS) }).nullable() }).parse(body)
+    books.filter(id, b.tab, b.c, b.filter)
+  })
+  app.get('/api/books/:id/values', async req => {
+    const q = Column.extend({ q: z.string().max(200).default('') }).parse(req.query)
+    try { return books.values(Id.parse(req.params).id, q.tab, q.c, q.q) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
+  })
+  app.get('/api/books/:id/stats', async req => {
+    const { tab, ...x } = RectShape.extend({ tab: z.string() }).parse(req.query)
+    if (x.r2 < x.r1 || x.c2 < x.c1) throw new UserError('That range is not valid.')
+    try { return books.stats(Id.parse(req.params).id, tab, x) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
+  })
   app.post('/api/books/:id/messages', async (req, reply) => { books.ask(Id.parse(req.params).id, AskBody.parse(req.body)); return reply.code(202).send() })
   app.post('/api/books/:id/cancel', async (req, reply) => { books.cancel(Id.parse(req.params).id); return reply.code(202).send() })
   app.post('/api/books/:id/revert', async (req, reply) => {

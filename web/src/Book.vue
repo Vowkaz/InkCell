@@ -8,6 +8,7 @@ import Grid from './Grid.vue'
 import LangButton from './LangButton.vue'
 import { fromServer, t, when } from './lang.ts'
 import PixelSprite from './PixelSprite.vue'
+import Stats from './Stats.vue'
 import ThemeButton from './ThemeButton.vue'
 
 const props = defineProps<{ id: number }>()
@@ -110,8 +111,11 @@ function closeMenu(e: Event) { (e.currentTarget as HTMLElement).closest('details
     </header>
     <main class="sheetpane">
       <Grid ref="grid" :book="id" :tab="tab" :version="state.version" :changes="changes" :locked="!!state.turn" @select="selection = $event" @error="error = $event" />
-      <div class="tabbar" role="tablist" :aria-label="t.tabs">
-        <button v-for="x in state.tabs" :key="x.name" class="tab" role="tab" :aria-selected="x.name === tab.name" @click="openTab(x.name)">{{ x.name }}</button>
+      <div class="sheetfoot">
+        <div class="tabbar" role="tablist" :aria-label="t.tabs">
+          <button v-for="x in state.tabs" :key="x.name" class="tab" role="tab" :aria-selected="x.name === tab.name" @click="openTab(x.name)">{{ x.name }}</button>
+        </div>
+        <Stats :book="id" :tab="tab" :version="state.version" :selection="selection" @error="error = $event" />
       </div>
     </main>
     <Chat v-model:text="draft" :state="state" :selection="`${tab.name} ${rectName(selection)}`" :pending="pending" :open="pane === 'chat'" @send="send" @stop="stop" @show="show" @revert="revert" />

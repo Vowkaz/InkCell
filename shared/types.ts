@@ -15,14 +15,29 @@ export interface Style {
 export interface Rect { r1: number; c1: number; r2: number; c2: number }
 export interface Change extends Rect { tab: string }
 
-export interface TabInfo { name: string; rows: number; cols: number; widths: Record<number, number> }
+/** Values are the text shown in `en-US`, and an empty cell is "". With `keep`, only these show; without it, only these are hidden. */
+export interface Filter { keep: boolean; values: string[] }
+/** A list with its headers in the first row. Filters go by column of the tab. */
+export interface Table extends Rect { filters: Record<number, Filter> }
+
+export interface TabInfo {
+  name: string; rows: number; cols: number; widths: Record<number, number>
+  table?: Table
+  /** Rows left out by the filters, as first and last of each run. */
+  hidden?: [number, number][]
+}
+
+/** One of the different values of a column, and a cell to show it from. */
+export interface ColumnValue { key: string; cell: CellView; count: number }
+/** Totals of a selection. Dates have no sum, and `numFmt` is there when every number has the same one. */
+export interface Stats { count: number; numbers: number; sum?: number; min?: number; max?: number; numFmt?: string }
 
 /** What the grid needs to draw one cell. */
 export interface CellView { v: Raw; f?: string; e?: true; s?: Style }
 
 export interface Snapshot {
   styles: Style[]
-  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number> }[]
+  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number>; table?: Table }[]
 }
 
 export interface Revision {

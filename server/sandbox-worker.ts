@@ -1,11 +1,11 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS } from 'quickjs-emscripten'
-import { colIndex, rectName } from '../shared/a1.ts'
+import { colIndex, colName, rectName } from '../shared/a1.ts'
 import type { Change, Raw, Snapshot } from '../shared/types.ts'
 import { asData, table } from './context.ts'
 import type { Job, Outcome } from './sandbox.ts'
 import { PRELUDE } from './script-api.ts'
-import { Workbook } from './workbook.ts'
+import { filterKey, Workbook } from './workbook.ts'
 
 const SCRIPT_MS = 30_000
 const MEMORY = 512 * 1024 * 1024
@@ -45,6 +45,17 @@ function values(v: unknown): Raw[][] {
   })
 }
 
+function tableOf(name: string) {
+  const { table } = size(name)
+  if (!table) return null
+  const { filters, ...x } = table
+  const hides = (c: number) => {
+    const set = new Set(filters[c].values)
+    return wb.view(name, { r1: x.r1 + 1, r2: x.r2, c1: c, c2: c }).filter(([v]) => set.has(filterKey(v)) !== filters[c].keep).length
+  }
+  return { range: rectName(x), filters: Object.fromEntries(Object.keys(filters).map(c => [colName(Number(c)), hides(Number(c))])) }
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const host: Record<string, (...a: any[]) => unknown> = {
   open: name => size(text(name, 'The tab name')).name,
@@ -56,6 +67,29 @@ const host: Record<string, (...a: any[]) => unknown> = {
   fill: (t, a, b, valuesOnly, to) => { wb.fill(t, text(a, 'The source'), text(b, 'The target'), valuesOnly, to); edits++ },
   clear: (t, r, formats) => { wb.clear(t, text(r, 'The range'), formats); edits++ },
   sort: (t, r, by) => { wb.sort(t, text(r, 'The range'), by); did(`Sorted ${r} in ${t}`) },
+  table: (t, ...r) => {
+    if (!r.length) return tableOf(t)
+    const x = r[0] === null ? null : wb.range(t, text(r[0], 'The range'))
+    wb.setTable(t, x)
+    did(x ? `Made ${rectName(size(t).table!)} a table in ${t}` : `Turned the table back into plain cells in ${t}`)
+  },
+  filter: (t, column, wanted) => {
+    if (!/^[A-Za-z]{1,3}$/.test(String(column))) throw new Error('The column must be letters, such as "B".')
+    const c = colIndex(column)
+    if (wanted !== null) {
+      if (!Array.isArray(wanted) || !wanted.length || wanted.some(v => v !== null && typeof v === 'object')) throw new Error('filter needs an array with at least one value.')
+      const { table } = size(t)
+      if (!table) throw new Error(`There is no table in ${t}.`)
+      const cells = wb.view(t, { r1: table.r1 + 1, r2: table.r2, c1: c, c2: c }).map(row => row[0])
+      const keys = wanted.map(v => {
+        const found = cells.filter(x => (asData(x) ?? '') === (v ?? '') || filterKey(x) === String(v ?? '')).map(filterKey)
+        if (!found.length) throw new Error(`Column ${column} of the table has no ${JSON.stringify(v)}.`)
+        return found
+      })
+      wb.setFilter(t, c, { keep: true, values: keys.flat() })
+    } else wb.setFilter(t, c, null)
+    did(`${wanted ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${t}`)
+  },
   format: (t, r, s) => { wb.format(t, text(r, 'The range'), style(s) as never); edits++ },
   width: (t, c, px) => { if (typeof px !== 'number') throw new Error('The width must be a number.'); wb.setWidth(t, text(c, 'The columns'), px); did(`Resized columns in ${t}`) },
   insert: (t, axis, at, n) => { wb.insert(t, axis, place(axis, at), whole(n, 'The count')); did(`Inserted ${axis} in ${t}`, n) },

@@ -76,3 +76,20 @@ it('describes small tabs whole and large ones as a sample with a profile', () =>
   expect(big.length).toBeLessThan(5000)
   expect(big).toMatch(/A: 5000 number; 0 to 4999[^]*B: 5000 text; only these values: "even", "odd"/)
 })
+
+it('makes, filters and removes tables', async () => {
+  const out = await run(DATA, `
+    const s = sheet('Sheet1')
+    log(s.table()); s.table('A1:C3'); s.filter('B', [4]); s.filter('C', ['2026-02-01']); log(s.table()); s.filter('C', null)`)
+  expect(out.error).toBeNull(); expect(out.changed).toBe(true); expect(out.changes).toEqual([])
+  expect(out.report).toContain('null\n{"range":"A1:C3","filters":{"B":1,"C":1}}')
+  expect(out.summary).toEqual(['Made A1:C3 a table in Sheet1', 'Filtered column B in Sheet1', 'Filtered column C in Sheet1', 'Removed the filter from column C in Sheet1'])
+  const w = new Workbook(out.snapshot)
+  expect(w.hiddenRows('Sheet1')).toEqual([[1, 1]])
+  expect(describeBook(w)).toContain('table="A1:C3" filtered_by="B"')
+  const gone = await runScript({ snapshot: out.snapshot, script: 'sheet("Sheet1").table(null)' }, new AbortController().signal)
+  expect(new Workbook(gone.snapshot).tabInfo()[0].table).toBeUndefined()
+  for (const [code, message] of [["s.table('A1')", /No list/], ["s.filter('B', [4])", /no table/], ["s.table('A1:C3'); s.filter('B', [9])", /has no 9/], ["s.table('A1:C3'); s.filter('B', [])", /at least one/], ["s.table('A1:B3'); s.filter('C', ['x'])", /outside|has no/]] as const) {
+    expect((await run(DATA, `const s = sheet('Sheet1'); ${code}`)).error).toMatch(message)
+  }
+})

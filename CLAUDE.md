@@ -1,6 +1,6 @@
 # Sheets
 
-Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco e limpar a seleção.
+Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um script, o app executa e o Claude confere. Cada pedido vira uma revisão que pode ser desfeita. Edição à mão existe para ajustes rápidos: digitar numa célula, colar um bloco, limpar a seleção e transformar em tabela, que se ordena e filtra pelo cabeçalho.
 
 ## Os dois passos de um pedido
 
@@ -55,9 +55,10 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/search.ts`: a busca na web, em uma chamada separada
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
+- `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
-- `web/src/`: interface (`Home`, `Book`, `Grid`, `Chat`)
+- `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat`); `rows.ts` converte linha em posição na tela quando há filtro
 - `design-system/project/`: tokens, CSS dos componentes e regras visuais
 
 ## Regras que não podem quebrar
@@ -70,12 +71,13 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.
 - **Só este computador, por padrão:** o servidor escuta em `127.0.0.1`. `SHEETS_HOST` abre para a rede por escolha de quem instala, que cuida do bloqueio, porque não há login. A checagem de `Host` (`SHEETS_ALLOWED_HOSTS`) e de `Origin` vale sempre: ela barra outros sites abertos no navegador, o que o firewall não faz.
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
+- **Filtro só esconde:** as linhas continuam no arquivo e nas fórmulas. Colar, limpar, copiar e os totais da seleção pulam as escondidas. Uma tabela por aba, guardada no snapshot.
 - Um pedido por planilha de cada vez.
 
 ## Interface
 
 - Leia `design-system/project/README.md` antes de mexer na tela. Use os tokens, nunca cores soltas no CSS.
-- Rosa é só da conversa, amarelo só do que mudou agora, azul-carbono da seleção e das ações.
+- Amarelo-claro (`note`) é só da conversa, amarelo forte (`canary`) só do que mudou agora, azul-carbono da seleção e das ações.
 - Arte em pixels só na tela inicial, na conversa vazia e nas etapas do Claude: `web/src/scape.ts` (cidade com dithering) e `web/src/art.ts` (3D em ASCII e desenhos). É código próprio, sem biblioteca; não copie componentes pagos. Precisa parar com `prefers-reduced-motion` e nunca ser a única forma de dizer algo.
 - O app todo tem cara de terminal: fonte monoespaçada, botões entre colchetes, títulos com traços (`rule`) e caixas com `+` (`box`). Só o conteúdo das células fica na Archivo, sem enfeite.
 - Textos da interface só em `web/src/texts.ts`, em cinco idiomas (inglês, português, chinês, russo e japonês). Não são traduções literais: cada idioma tem as suas brincadeiras, mas a piada nunca esconde o que o botão faz, o que será perdido ou como resolver um erro. O português é o que importa mais.
