@@ -91,5 +91,6 @@ Produz: `createChart(options): { xml, refs }` e `editChart(xml, refs, changes): 
 
 - [x] Revisão do branch inteiro por um agente novo; corrigir o que for real.
 - [x] Deixar um `.xlsx` exportado para a conferência manual no Excel.
-- [ ] **Pendente, por uma pessoa:** abrir os arquivos exportados no Excel e ver se ele não pede reparo. Até aqui só o LibreOffice foi usado.
+- [x] Abertos no Excel por uma pessoa em 2026-12-23: gráficos criados no app e arquivo do LibreOffice, sem reparo. A demonstração pediu reparo porque a entrada, montada à mão, já era inválida.
+- [ ] **Pendente, por uma pessoa:** abrir no Excel a demonstração refeita, com gráfico combinado e radar.
 - [x] Commit: `graficos fix: ajustes da revisão`

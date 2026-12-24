@@ -59,6 +59,12 @@ it('takes out a chart it cannot draw when one of its series goes', async () => {
   expect(wb.chartsIn('Data')).toEqual([]); expect(wb.takeChartNotes()).toHaveLength(1)
 })
 
+it('changes the title of a pie that came with more than one series', async () => {
+  const { wb } = await open(space(`<c:pieChart><c:varyColors val="1"/>${one()}${ser(1, { val: num('Data!$C$2:$C$5') })}</c:pieChart>`))
+  wb.editChart('Data', 1, readEdit({ title: 'New', labels: 'percent' })); expect(wb.chartViews('Data')[0].title).toBe('New')
+  expect(() => wb.editChart('Data', 1, readEdit({ series: [{ values: 'B2:B5' }, { values: 'C2:C5' }] }))).toThrow('one series')
+})
+
 it('carries stacking to the new type, and says what else goes', async () => {
   const { wb } = await open(bars(one()).replace('"clustered"', '"percentStacked"').replace('<c:valAx><c:axId val="2"/><c:scaling>', '<c:valAx><c:axId val="2"/><c:scaling><c:logBase val="10"/>'))
   expect(wb.editChart('Data', 1, readEdit({ type: 'area' }))).toEqual(['the logarithmic scale'])

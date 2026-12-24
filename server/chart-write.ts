@@ -192,7 +192,8 @@ function write(xml: string, refs: ChartRef[], o: ChartEdit, cells: Cells, fresh 
     unseen.forEach((s, i) => down(s, 'order')?.setAttribute('val', String(o.series!.length + i)))
   }
   if (o.categories) for (const s of series()) setCategories(s, o.categories)
-  if (groups.some(isRound) && series().length > 1 && groups.some(g => g.localName === 'pieChart')) throw new Error('A pie shows one series. Give it one, or use another type.')
+  // A pie of a file can have more series, which no program shows, and its other parts can still change.
+  if ((o.series || o.type) && series().length > 1 && groups.some(g => g.localName === 'pieChart')) throw new Error('A pie shows one series. Give it one, or use another type.')
 
   if (ours && o.type) for (const s of series()) {
     const round = isRound(s.parentNode as Element)
