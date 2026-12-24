@@ -2,6 +2,8 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS } from 'quickjs-emscripten'
 import { colIndex, colName, rectName } from '../shared/a1.ts'
 import type { Change, Raw, Snapshot } from '../shared/types.ts'
+import { behind, listCharts, report as chartReport } from './chart-report.ts'
+import { chartName } from './chart-xml.ts'
 import { asData, table } from './context.ts'
 import type { Job, Outcome } from './sandbox.ts'
 import { PRELUDE } from './script-api.ts'
@@ -20,6 +22,9 @@ let replied: string | null = null
 let edits = 0
 
 const did = (label: string, n = 1) => { edits++; actions.set(label, (actions.get(label) ?? 0) + n) }
+/** The charts the script changed, by id. Ids are of the whole workbook. */
+const drawn = new Set<number>()
+const didChart = (tab: string, id: number) => { drawn.add(id); did(`Changed the chart "${chartName(wb.chart(tab, id))}" in ${size(tab).name}`) }
 const text = (v: unknown, what: string) => { if (typeof v !== 'string' || !v) throw new Error(`${what} must be text.`); return v }
 const whole = (v: unknown, what: string) => { if (!Number.isInteger(v) || (v as number) < 1) throw new Error(`${what} must be a whole number from 1.`); return v as number }
 const place = (axis: string, v: unknown) => (axis === 'rows' ? whole(v, 'The row') : /^[A-Za-z]{1,3}$/.test(String(v)) ? colIndex(String(v)) + 1 : whole(v, 'The column')) - 1
@@ -86,6 +91,14 @@ const host: Record<string, (...a: any[]) => unknown> = {
       wb.setFilter(t, c, { keep: true, values: keys.flat() }, at)
     } else wb.setFilter(t, c, null, at)
     did(`${wanted ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${t}`)
+  },
+  charts: t => listCharts(wb, size(t).name),
+  editChart: (t, id, changes) => {
+    if (!changes || typeof changes !== 'object' || Object.keys(changes).some(k => k !== 'ranges')) throw new Error('editChart takes { ranges: { "old range": "new range" } }.')
+    const { ranges } = changes
+    if (!ranges || typeof ranges !== 'object' || Array.isArray(ranges) || !Object.keys(ranges).length || Object.values(ranges).some(v => typeof v !== 'string')) throw new Error('ranges needs pairs of an old range and a new one, as text.')
+    wb.setChartRanges(t, whole(id, 'The chart'), ranges)
+    didChart(t, id)
   },
   format: (t, r, s) => { wb.format(t, text(r, 'The range'), style(s) as never); edits++ },
   width: (t, c, px) => { if (typeof px !== 'number') throw new Error('The width must be a number.'); wb.setWidth(t, text(c, 'The columns'), px); did(`Resized columns in ${t}`) },
@@ -159,12 +172,14 @@ const snapshot = wb.snapshot()
 const summary = [...summarise(changes, recalculated.changes), ...wb.takeChartNotes()]
 const errors = wb.errors()
 const shown = changes.slice(0, 12).map(x => `${x.tab}!${rectName(x)}\n${table(wb, x.tab, { ...x, c2: Math.min(x.c2, x.c1 + 29) }, 10, 3)}`)
+const charts = [...wb.tabInfo().flatMap(t => wb.chartsIn(t.name).filter(c => drawn.has(c.id)).map(c => chartReport(wb, t.name, c))), ...behind(wb, changes)]
 const report = [
   `<done>\n${summary.join('\n') || 'Nothing changed.'}\n</done>`,
   `<overwritten>\n${overwritten(job.snapshot, snapshot, changes)}\n</overwritten>`,
   `<recalculated count="${recalculated.count}">\n${recalculated.list.join('\n') || 'None.'}\n</recalculated>`,
   `<formula_errors before="${errorsBefore}" after="${errors.count}">\n${errors.list.join('\n')}\n</formula_errors>`,
   ...(shown.length ? [`<changed_cells>\n${shown.join('\n\n')}${changes.length > 12 ? `\n\n(${changes.length - 12} more ranges)` : ''}\n</changed_cells>`] : []),
+  ...(charts.length ? [`<charts>\n${charts.join('\n').slice(0, 20_000)}\n</charts>`] : []),
   ...(logs.length ? [`<log>\n${logs.join('\n').slice(0, 40_000)}\n</log>`] : []),
 ].join('\n')
 const outcome: Outcome = { error, changed: edits > 0, snapshot, changes: [...changes, ...recalculated.changes], summary, report, reply: replied }

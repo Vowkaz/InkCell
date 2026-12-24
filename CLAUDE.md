@@ -58,10 +58,12 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/login.ts`: o login pelo app, com `claude auth login`: mostra o link e repassa o código. `web/src/login.ts` guarda o estado na tela, e `AccountButton.vue` mostra a conta, troca e sai
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
+- `server/chart-xml.ts`: lê e altera o XML de um gráfico, e troca intervalos. `server/xlsx-charts.ts` tira os gráficos do pacote `.xlsx` antes do `exceljs` e os coloca de volta depois
+- `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
-- `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat` e `SettingsBar`, o rodapé com conta, tema e idioma); `rows.ts` converte linha em posição na tela quando há filtro
+- `web/src/`: interface (`Home`, `Book`, `Grid`, `TableMenu`, `Stats`, `Chat` e `SettingsBar`, o rodapé com conta, tema e idioma); `ChartLayer` e `ChartFigure` mostram os gráficos, com as contas em `chart.ts`; `rows.ts` converte linha em posição na tela quando há filtro
 - `design-system/project/`: tokens, CSS dos componentes e regras visuais
 
 ## Regras que não podem quebrar
@@ -78,6 +80,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Texto continua texto:** códigos com zero à esquerda, CNPJ e números de 16 dígitos ou mais não podem virar número (`keepsAsText`).
 - **Filtro só esconde:** as linhas continuam no arquivo e nas fórmulas. Colar, limpar, copiar e os totais da seleção pulam as escondidas. Uma aba pode ter várias tabelas, que nunca se sobrepõem; ficam no snapshot (`tables`; os antigos têm `table`).
 - **Ordenar só mexe nos registros:** títulos de seção e totais dentro da tabela ficam no lugar, e cada trecho entre eles é ordenado sozinho (`records` em `server/workbook.ts`).
+- **O XML é o gráfico:** o que veio do arquivo volta igual, menos intervalos, valores salvos e o que foi pedido. Os intervalos ficam fora dele, em `refs`, na ordem em que aparecem, para acompanhar linhas, colunas e abas. Quem mexe no XML tem que manter essa ordem. O que não dá para manter vira aviso, nunca some calado.
 - Um pedido por planilha de cada vez.
 
 ## Interface

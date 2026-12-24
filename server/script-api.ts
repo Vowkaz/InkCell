@@ -25,6 +25,8 @@ const { sheet, tabs, addTab, calc, find, log, reply, documents } = (() => {
       table: range => call('table', name, range),
       removeTable: range => call('untable', name, range ?? null),
       filter: (column, values, cell) => call('filter', name, column, values ?? null, cell ?? null),
+      charts: () => call('charts', name),
+      editChart: (id, changes) => call('editChart', name, id, changes),
       format: (range, style) => call('format', name, range, style),
       width: (columns, px) => call('width', name, columns, px),
       height: (rows, px) => call('height', name, typeof rows === 'number' ? String(rows) : rows, px),
@@ -62,6 +64,8 @@ export const API_DOC = `sheet(name) opens a tab:
   s.tables()                          [{ range, filters: { B: number of rows it hides } }]
   s.removeTable(range?)               the tables that the range touches, or all of them, become plain cells again
   s.filter("B", ["Paid", "Late"], cell?)     shows only the table rows with these values in that column, given as s.get returns them, "" for empty; null removes the filter. When several tables have the column, give a cell of the one you mean, such as "B10". Hidden rows keep their data and still count in formulas
+  s.charts()                          [{ id, type, title, covers: "F2:L18", series: [{ name, categories, values }], ranges }], where each part is a range such as "Data!B2:B13"
+  s.editChart(id, { ranges: { "Data!B2:B13": "Data!B2:B14" } })            makes a chart read other cells: each old range, exactly as in s.charts(), and its new one. Charts already follow rows, columns and tabs that move, and tables that grow
   s.format(range, { bold, italic, wrap, color: "#rrggbb", bg: "#rrggbb", align: "left" | "center" | "right", numFmt: Excel code })   null removes a property
   s.width("B:D", pixels)
   s.height("2:5", pixels)              the standard is 28; wrapped text shows more lines only in a taller row, about 20 per line plus 8

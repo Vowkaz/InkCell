@@ -110,3 +110,31 @@ it('tells when a chart goes with its data', async () => {
   expect(out.snapshot.tabs[0].charts).toBeUndefined()
   expect(out.summary).toEqual(['Deleted 2 columns in Data', 'Removed the chart "Sales" from Data, because its data was deleted'])
 })
+
+const charted = async () => (await importXlsx(await fileWith())).snapshot
+const on = (snapshot: Awaited<ReturnType<typeof charted>>, script: string) => runScript({ snapshot, script }, new AbortController().signal)
+
+it('shows charts to Claude and lets scripts change their ranges', async () => {
+  const snapshot = await charted()
+  expect(describeBook(new Workbook(snapshot))).toContain('<charts>\nchart 1 "Sales": column, covers E2:H13, reads Data!B1 Data!A2:A5 Data!B2:B5 Data!C1 Data!C2:C5\n</charts>\n</tab>')
+  const out = await on(snapshot, `const s = sheet('Data'); log(s.charts())
+    s.set('A6', [['may', 'x', 7]]); s.editChart(1, { ranges: { 'Data!A2:A5': 'Data!A2:A6', 'B2:B5': 'B2:B6' } })`)
+  expect(out.error).toBeNull()
+  expect(out.report).toContain('{"id":1,"type":"column","title":"Sales","covers":"E2:H13","series":[{"name":"Data!B1","categories":"Data!A2:A5","values":"Data!B2:B5"},{"name":"Data!C1","categories":"Data!A2:A5","values":"Data!C2:C5"}],"ranges":["Data!B1","Data!A2:A5","Data!B2:B5","Data!C1","Data!C2:C5"]}')
+  expect(out.summary).toEqual(['Changed the chart "Sales" in Data', 'Changed A6:C6 in Data'])
+  expect(out.report).toContain('North, values Data!B2:B6: 10, 30, 25, 50, x')
+  expect(out.report).toContain('Check: "North" has text where numbers go: 1.')
+  expect(out.report).toContain('Check: "South" has 4 values and 5 categories.')
+  expect(out.report).toContain('Chart 1 "Sales" in Data reads Data!C2:C5, and row 6 right after it was written.')
+  expect(out.report).not.toContain('reads Data!B2:B6, and')
+})
+
+it('says what is wrong with a change to a chart', async () => {
+  const snapshot = await charted()
+  for (const [script, error] of [["editChart(9, { ranges: { 'B2:B5': 'B2:B6' } })", /no chart 9/], ["editChart(1, { ranges: { 'D2:D5': 'B2:B6' } })", /does not use/], ['editChart(1, { colour: 1 })', /takes/], ['editChart(1, { ranges: { "B2:B5": 5 } })', /as text/]] as const) expect((await on(snapshot, `sheet('Data').${script}`)).error).toMatch(error)
+})
+
+it('says when a script writes under a chart that it changed', async () => {
+  const out = await on(await charted(), "const s = sheet('Data'); s.set('F4', 1); s.editChart(1, { ranges: { 'B2:B5': 'B2:B4' } })")
+  expect(out.report).toContain('Check: It covers 1 cells that have content.')
+})

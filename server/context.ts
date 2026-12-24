@@ -1,6 +1,7 @@
 import { colName, rectName } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
 import type { CellView, Raw, Rect, TabInfo } from '../shared/types.ts'
+import { listCharts } from './chart-report.ts'
 import type { Workbook } from './workbook.ts'
 
 /** Tabs up to this many characters are shown whole; larger ones as a sample and a profile of each column. */
@@ -57,22 +58,32 @@ function about({ tables }: TabInfo): string {
   return ` tables="${each.join('; ')}"`
 }
 
+/** The charts of a tab, so that nothing is written under them. */
+function charts(wb: Workbook, tab: string): string {
+  const list = listCharts(wb, tab)
+  if (!list.length) return ''
+  const lines = list.slice(0, 30).map(c => `chart ${c.id} ${JSON.stringify(c.title)}: ${c.type}, covers ${c.covers}, reads ${c.ranges.slice(0, 12).join(' ')}${c.ranges.length > 12 ? ` and ${c.ranges.length - 12} more` : ''}`)
+  return `<charts>\n${lines.join('\n')}${list.length > 30 ? `\n(${list.length - 30} more, see s.charts())` : ''}\n</charts>\n`
+}
+
 /** What Claude is told about the workbook before it writes a script. */
 export function describe(wb: Workbook, selection?: { tab: string; range: Rect }): string {
   let room = WHOLE * 2
   const out = wb.tabInfo().map(t => {
     const head = `<tab name=${JSON.stringify(t.name)} rows="${t.rows}" columns="${t.cols}"${about(t)}>`
-    if (!t.rows || !t.cols) return `${head}empty</tab>`
+    const drawn = charts(wb, t.name)
+    room -= drawn.length
+    if (!t.rows || !t.cols) return `${head}empty${drawn && `\n${drawn}`}</tab>`
     const all = { r1: 0, c1: 0, r2: t.rows - 1, c2: Math.min(t.cols, MAX_COLS_SHOWN) - 1 }
     if (room < 2000) return `${head}not shown</tab>`
     if (t.rows * (all.c2 + 1) <= 6000) {
       const whole = table(wb, t.name, all)
-      if (whole.length <= Math.min(WHOLE, room)) { room -= whole.length; return `${head}\n${whole}\n</tab>` }
+      if (whole.length <= Math.min(WHOLE, room)) { room -= whole.length; return `${head}\n${whole}\n${drawn}</tab>` }
     }
     const sample = table(wb, t.name, all, 15, 3).slice(0, WHOLE)
     room -= sample.length
     const columns = Array.from({ length: all.c2 + 1 }, (_, c) => profile(wb, t.name, t.rows, c)).join('\n')
-    return `${head}\n${sample}\n<columns below row 1>\n${columns}\n</columns>\n</tab>`
+    return `${head}\n${sample}\n<columns below row 1>\n${columns}\n</columns>\n${drawn}</tab>`
   })
   if (selection) {
     const t = wb.tabInfo().find(x => x.name === selection.tab)
