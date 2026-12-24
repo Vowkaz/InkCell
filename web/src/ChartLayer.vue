@@ -19,17 +19,18 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ error: [string]; leave: [] }>()
 
-interface Moved { id: number; x: number; y: number; w: number; h: number; saving?: boolean }
+interface Moved { tab: string; id: number; x: number; y: number; w: number; h: number; saving?: boolean }
 const chosen = ref<number | null>(null)
 /** The chart being moved or resized, until the workbook has its new place. */
 const moved = ref<Moved | null>(null)
 const boxes = computed(() => props.charts.map(view => ({ view, ...(moved.value?.id === view.id ? moved.value : { ...props.place(view.at), w: view.at.w, h: view.at.h }) }))
   .filter(b => b.view.id === chosen.value || (b.x < props.seen.left + props.seen.w + 200 && b.x + b.w > props.seen.left - 200 && b.y < props.seen.top + props.seen.h + 200 && b.y + b.h > props.seen.top - 200)))
-watch(() => [props.version, props.tab], () => { if (moved.value?.saving) moved.value = null })
-watch(() => props.tab, () => { chosen.value = null; moved.value = null })
+// The new places come after the new version, and until then the old ones would show.
+watch(() => props.charts, () => { if (moved.value?.saving) moved.value = null })
+watch(() => props.tab, () => { flush(); chosen.value = null; moved.value = null })
 
-const kind = (type: string) => type.split('+').map(k => t.value.chart.kinds[k.replace(/3D$/, '')] ?? t.value.chart.kinds.chart).join(' + ') + (/3D/.test(type) ? ' 3D' : '')
-const start = (id: number): Moved => { const v = props.charts.find(c => c.id === id)!; return { id, ...props.place(v.at), w: v.at.w, h: v.at.h } }
+const kind = (type: string) => type.split('+').map(k => { const name = k.replace(/3D$/, ''); return Object.hasOwn(t.value.chart.kinds, name) ? t.value.chart.kinds[name] : t.value.chart.kinds.chart }).join(' + ') + (/3D/.test(type) ? ' 3D' : '')
+const start = (id: number): Moved => { const v = props.charts.find(c => c.id === id)!; return { tab: props.tab, id, ...props.place(v.at), w: v.at.w, h: v.at.h } }
 const plain = (ranges: string[]) => ranges.map(r => r.replaceAll('$', ''))
 const limit = (n: number, low: number) => Math.round(Math.min(4000, Math.max(low, n)))
 
@@ -38,6 +39,7 @@ function down(e: PointerEvent, id: number, size = false) {
   if (e.button !== 0) return
   const again = chosen.value === id
   chosen.value = id
+  flush()
   // On a touch screen the first touch chooses, so that a chart does not get in the way of scrolling.
   if ((e.pointerType !== 'mouse' && !again) || moved.value?.saving || props.busy()) return
   grip = { px: e.clientX, py: e.clientY, from: start(id), size, went: false }
@@ -54,22 +56,28 @@ function drag(e: PointerEvent) {
 function drop() { const went = grip?.went; grip = null; if (went) void save() }
 function cancel() { if (grip) { grip = null; moved.value = null } }
 
-async function send(path: string, payload: object) {
-  try { await api('POST', `/books/${props.book}/${path}`, { tab: props.tab, ...payload }); return true } catch (e) { emit('error', (e as Error).message); return false }
+async function send(path: string, payload: object, tab = props.tab) {
+  try { await api('POST', `/books/${props.book}/${path}`, { tab, ...payload }); return true } catch (e) { emit('error', (e as Error).message); return false }
 }
-async function save() {
-  const m = moved.value
+const target = (m: Moved) => ({ ...props.find(m.x, m.y), w: m.w, h: m.h })
+async function save(m = moved.value, at = m && target(m)) {
   if (!m) return
   m.saving = true
-  if (!await send('chart', { chart: m.id, at: { ...props.find(m.x, m.y), w: m.w, h: m.h } })) moved.value = null
+  if (!await send('chart', { chart: m.id, at }, m.tab) && moved.value === m) moved.value = null
 }
 async function remove(id: number) {
   if (props.busy()) return
+  clearTimeout(later)
+  waiting = null
+  if (moved.value?.id === id) moved.value = null
   if (await send('chart/delete', { chart: id })) { chosen.value = null; emit('leave') }
 }
 
 let later = 0
-onUnmounted(() => clearTimeout(later))
+/** What the keys have moved so far, as the place it had in its own tab. */
+let waiting: { m: Moved; at: ChartAt } | null = null
+function flush() { clearTimeout(later); const x = waiting; waiting = null; if (x) void save(x.m, x.at) }
+onUnmounted(flush)
 function key(e: KeyboardEvent, id: number) {
   // The sheet around it would take the same keys for its cells.
   e.stopPropagation()
@@ -79,12 +87,14 @@ function key(e: KeyboardEvent, id: number) {
   const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key]
   if (!by || e.ctrlKey || e.metaKey || e.altKey) return
   e.preventDefault()
+  if (moved.value && moved.value.id !== id) { flush(); moved.value = null }
   if (moved.value?.saving || props.busy()) return
   const m = moved.value ?? start(id)
   moved.value = e.shiftKey ? { ...m, w: limit(m.w + by[0] * 10, 120), h: limit(m.h + by[1] * 10, 80) } : { ...m, x: Math.max(0, m.x + by[0] * 10), y: Math.max(0, m.y + by[1] * 10) }
   // Several presses in a row are one change.
   clearTimeout(later)
-  later = window.setTimeout(save, 500)
+  waiting = { m: moved.value!, at: target(moved.value!) }
+  later = window.setTimeout(flush, 500)
 }
 function away(e: PointerEvent) { if (!(e.target as Element).closest?.('.chart')) chosen.value = null }
 document.addEventListener('pointerdown', away, true)

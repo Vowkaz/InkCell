@@ -42,53 +42,54 @@ Entradas que o design implica e que mais podem pegar alguém. Cada uma tem teste
 
 Produz: `readCharts(data: Buffer): Promise<{ data: Buffer; charts: Map<string, Chart[]>; theme?: string; warnings: string[] }>` e `writeCharts(file: Buffer, snap: Snapshot, values): Promise<Buffer>` em `server/xlsx-charts.ts`; `chartRefs(xml)` e `fillChart(xml, refs, values)` em `server/chart-xml.ts`.
 
-- [ ] Testes em `test/charts.test.ts` com pacotes montados no teste: colunas, várias áreas, nome definido fixo e dinâmico, outro arquivo, tabela dinâmica, grupo, `chartEx`, XML malformado, aba de gráfico, namespace padrão, limites, pontos 1 e 2. Conferir que só mudam intervalos e valores salvos.
-- [ ] Teste: um arquivo sem gráficos exporta as mesmas partes de antes.
-- [ ] Implementar e ligar em `importXlsx` e `exportXlsx`, com tema e avisos.
-- [ ] Conferir com arquivo gerado no LibreOffice, exportado e reaberto nele.
-- [ ] Commit: `graficos feat: gráficos do .xlsx voltam na exportação`
+- [x] Testes em `test/charts.test.ts` com pacotes montados no teste: colunas, várias áreas, nome definido fixo e dinâmico, outro arquivo, tabela dinâmica, grupo, `chartEx`, XML malformado, aba de gráfico, namespace padrão, limites, pontos 1 e 2. Conferir que só mudam intervalos e valores salvos.
+- [x] Teste: um arquivo sem gráficos exporta as mesmas partes de antes.
+- [x] Implementar e ligar em `importXlsx` e `exportXlsx`, com tema e avisos.
+- [x] Conferir com arquivo gerado no LibreOffice, exportado e reaberto nele.
+- [x] Commit: `graficos feat: gráficos do .xlsx voltam na exportação`
 
 ## Fase 2: o gráfico acompanha a planilha
 
 Produz em `Workbook`: `charts(tab)`, `placeChart(tab, id, at)`, `removeChart(tab, id)`, `setChartRanges(tab, id, ranges)`, `takeChartNotes(): string[]`.
 
-- [ ] Testes em `test/workbook.test.ts`, um por linha da tabela "Acompanhar a planilha", mais snapshot antigo sem `charts`.
-- [ ] Implementar em `insert`, `remove`, `renameTab`, `deleteTab`, `setTable` e `growTable`.
-- [ ] Commit: `graficos feat: gráficos acompanham linhas, colunas, abas e tabelas`
+- [x] Testes em `test/workbook.test.ts`, um por linha da tabela "Acompanhar a planilha", mais snapshot antigo sem `charts`.
+- [x] Implementar em `insert`, `remove`, `renameTab`, `deleteTab`, `setTable` e `growTable`.
+- [x] Commit: `graficos feat: gráficos acompanham linhas, colunas, abas e tabelas`
 
 ## Fase 3: dados para a tela e rotas
 
 Produz: `readLook(xml, theme): ChartLook`; `Workbook.chartViews(tab): ChartView[]`; `GET /api/books/:id/charts?tab=`; `POST /api/books/:id/chart` (mover e redimensionar) e `/chart/delete`.
 
-- [ ] Testes: cada tipo da tabela "Mostrar", cores do tema, linhas filtradas, vazios, erros, amostra que preserva mínimo e máximo, ponto 5; rotas com revisão, desfazer e bloqueio durante um pedido.
-- [ ] Implementar.
-- [ ] Commit: `graficos feat: dados e rotas dos gráficos`
+- [x] Testes: cada tipo da tabela "Mostrar", cores do tema, linhas filtradas, vazios, erros, amostra que preserva mínimo e máximo, ponto 5; rotas com revisão, desfazer e bloqueio durante um pedido.
+- [x] Implementar.
+- [x] Commit: `graficos feat: dados e rotas dos gráficos`
 
 ## Fase 4: a tela
 
-- [ ] Testes de `web/src/chart.ts`: marcas dos eixos, empilhamento, 100%, pontos 3 e 4.
-- [ ] `ChartFigure.vue` e `ChartLayer.vue`, ligados em `Grid.vue`; teclado, leitor de tela, textos nos cinco idiomas.
-- [ ] Conferir no navegador: temas claro e escuro, tela estreita, mover, redimensionar, apagar, desfazer.
-- [ ] Commit: `graficos feat: gráficos desenhados sobre a planilha`
+- [x] Testes de `web/src/chart.ts`: marcas dos eixos, empilhamento, 100%, pontos 3 e 4.
+- [x] `ChartFigure.vue` e `ChartLayer.vue`, ligados em `Grid.vue`; teclado, leitor de tela, textos nos cinco idiomas.
+- [x] Conferir no navegador: temas claro e escuro, tela estreita, mover, redimensionar, apagar, desfazer.
+- [x] Commit: `graficos feat: gráficos desenhados sobre a planilha`
 
 ## Fase 5: o Claude vê os gráficos
 
-- [ ] Testes em `test/sandbox.test.ts`: `s.charts()`, `s.editChart(id, { ranges })`, aviso de linhas novas logo abaixo do intervalo, gráficos no contexto e no relatório.
-- [ ] Implementar em `context.ts`, `script-api.ts`, `sandbox-worker.ts` e `agent.ts`.
-- [ ] Atualizar `CLAUDE.md`, os READMEs e a página pública.
-- [ ] Commit: `graficos feat: o Claude vê os gráficos e atualiza os intervalos`
+- [x] Testes em `test/sandbox.test.ts`: `s.charts()`, `s.editChart(id, { ranges })`, aviso de linhas novas logo abaixo do intervalo, gráficos no contexto e no relatório.
+- [x] Implementar em `context.ts`, `script-api.ts`, `sandbox-worker.ts` e `agent.ts`.
+- [x] Atualizar `CLAUDE.md`, os READMEs e a página pública.
+- [x] Commit: `graficos feat: o Claude vê os gráficos e atualiza os intervalos`
 
 ## Fase 6: criar e editar pelo chat
 
 Produz: `createChart(options): { xml, refs }` e `editChart(xml, refs, changes): { xml, refs, lost: string[] }` em `server/chart-xml.ts`; `s.chart`, `s.editChart` completo e `s.removeChart`.
 
-- [ ] Testes: cada tipo criado, empilhamento, edição que mantém o resto do XML, troca de tipo com o que se perdeu, lugar livre automático, problemas no relatório, ida e volta, pedido completo em `test/app.test.ts`.
-- [ ] Cores da sequência em `tokens.json`, com contraste conferido; borda `canary` no gráfico mudado.
-- [ ] Conferir no LibreOffice e no navegador.
-- [ ] Commit: `graficos feat: criar e editar gráficos pelo chat`
+- [x] Testes: cada tipo criado, empilhamento, edição que mantém o resto do XML, troca de tipo com o que se perdeu, lugar livre automático, problemas no relatório, ida e volta, pedido completo em `test/app.test.ts`.
+- [x] Cores da sequência em `tokens.json`, com contraste conferido; borda `canary` no gráfico mudado.
+- [x] Conferir no LibreOffice e no navegador.
+- [x] Commit: `graficos feat: criar e editar gráficos pelo chat`
 
 ## Fase 7: revisão final
 
-- [ ] Revisão do branch inteiro por um agente novo; corrigir o que for real.
-- [ ] Deixar um `.xlsx` exportado para a conferência manual no Excel.
-- [ ] Commit: `graficos fix: ajustes da revisão`
+- [x] Revisão do branch inteiro por um agente novo; corrigir o que for real.
+- [x] Deixar um `.xlsx` exportado para a conferência manual no Excel.
+- [ ] **Pendente, por uma pessoa:** abrir os arquivos exportados no Excel e ver se ele não pede reparo. Até aqui só o LibreOffice foi usado.
+- [x] Commit: `graficos fix: ajustes da revisão`

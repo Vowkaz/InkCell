@@ -158,7 +158,7 @@ function summarise(changes: Change[], recalculated: Change[]): string[] {
 
 /** Existing cells whose content was replaced. Not known once rows, columns or tabs have moved. */
 function overwritten(before: Snapshot, after: Snapshot, changes: Change[]): string {
-  if ([...actions.keys()].some(a => /^(Inserted|Deleted|Renamed|Sorted)/.test(a))) return 'Not compared, because cells moved.'
+  if ([...actions.keys()].some(a => /^(Inserted|Deleted (?!the chart)|Renamed|Sorted)/.test(a))) return 'Not compared, because cells moved.'
   let count = 0
   const list: string[] = []
   for (const x of changes) {

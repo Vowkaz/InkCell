@@ -86,6 +86,9 @@ function addCharts({ charts, theme, hidden }: TakenCharts, snapshot: Snapshot, w
   if (theme) snapshot.theme = theme
   snapshot.nextChart = Math.max(...[...charts.values()].flat().map(c => c.id)) + 1
   const shown = new Workbook(snapshot)
+  /** Rows that the file hides and the app shows. Those of a filter stay hidden. */
+  const bare = new Map<string, number[]>()
+  const rowsOf = (tab: string, rows: number) => { let list = bare.get(tab); if (!list) { const was = hidden.get(tab)!.rows; bare.set(tab, list = was.size && rows ? shown.visibleRows(tab, 0, rows - 1).filter(r => was.has(r)) : []) } return list }
   for (const t of snapshot.tabs) {
     const list = charts.get(t.name)
     if (list) t.charts = list
@@ -93,7 +96,7 @@ function addCharts({ charts, theme, hidden }: TakenCharts, snapshot: Snapshot, w
       const more = onlyVisible(c.xml) && c.refs.some(({ tab, areas }) => {
         const was = hidden.get(tab)
         const size = wb.tabInfo().find(x => x.name === tab)!
-        return was && areas.some(x => [...was.cols].some(n => n >= x.c1 && n <= x.c2 && n < size.cols) || [...was.rows].some(n => n >= x.r1 && n <= x.r2 && n < size.rows && shown.visibleRows(tab, n, n).length))
+        return was && areas.some(x => [...was.cols].some(n => n >= x.c1 && n <= x.c2 && n < size.cols) || rowsOf(tab, size.rows).some(n => n >= x.r1 && n <= x.r2))
       })
       if (more) warnings.add(`The chart "${chartName(c)}" in "${t.name}" now also shows rows or columns that were hidden.`)
     }

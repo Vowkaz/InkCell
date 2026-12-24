@@ -82,20 +82,20 @@ async function findSheets(zip: Package) {
 
 const flag = (v: string | null | undefined) => v === '1' || v === 'true'
 function readSizes(xml: string): { sizes: Sizes; hidden: { rows: Set<number>; cols: Set<number> } } {
-  const attrs = (s: string) => Object.fromEntries([...s.matchAll(/([\w:]+)\s*=\s*["']([^"']*)["']/g)].map(m => [m[1], m[2]]))
-  const base = attrs(/<(?:\w+:)?sheetFormatPr\b([^>]*)/.exec(xml)?.[1] ?? '')
+  const attrs = (s: string) => Object.fromEntries([...s.matchAll(/(?<![\w:])([\w:]+)\s*=\s*["']([^"']*)["']/g)].map(m => [m[1], m[2]]))
+  const base = attrs(/<(?:\w+:)?sheetFormatPr\b([^<>]*)/.exec(xml)?.[1] ?? '')
   const width = base.defaultColWidth ? Math.round(Number(base.defaultColWidth) * 7) : COL
   const height = base.defaultRowHeight ? Math.round(Number(base.defaultRowHeight) / .75) : ROW
   const cols = new Map<number, number>(), rows = new Map<number, number>()
   const hidden = { rows: new Set<number>(), cols: new Set<number>() }
-  for (const [, s] of xml.matchAll(/<(?:\w+:)?col\s([^>]*)>/g)) {
+  for (const [, s] of xml.matchAll(/<(?:\w+:)?col\s([^<>]*)>/g)) {
     const a = attrs(s)
     for (let c = Number(a.min) - 1; c < Math.min(Number(a.max), LAST_COL + 1); c++) {
       if (flag(a.hidden)) hidden.cols.add(c)
       cols.set(c, flag(a.hidden) ? 0 : a.width ? Math.round(Number(a.width) * 7) : width)
     }
   }
-  for (const [, s] of xml.matchAll(/<(?:\w+:)?row\s([^>]*)>/g)) {
+  for (const [, s] of xml.matchAll(/<(?:\w+:)?row\s([^<>]*)>/g)) {
     const a = attrs(s), r = Number(a.r) - 1
     if (flag(a.hidden)) hidden.rows.add(r)
     if (flag(a.hidden) || a.ht) rows.set(r, flag(a.hidden) ? 0 : Math.round(Number(a.ht) / .75))
@@ -247,6 +247,7 @@ async function take(zip: Package): Promise<TakenCharts> {
           list.push(chart)
           if (got.pivot) note(`Pivot charts in "${name}" that became normal charts, because pivot tables are not kept`)
           if (got.frozen) note(`Charts in "${name}" that keep their last values, because their data comes from another file or a name that moves`)
+          if (got.hidden) note(`Charts in "${name}" that lost series hidden by a filter, because their data could not be followed`)
           if (grouped) note(`Charts in "${name}" taken out of a group of shapes`)
         } catch { note(`Charts in "${name}" that could not be read and were left out`) }
       }
@@ -289,6 +290,8 @@ export async function writeCharts(file: Buffer, snap: Snapshot, read: ReadCells)
     return { id: p.id, type: p.rel, target: path }
   })
 
+  /** Charts often read the same cells, such as the categories. */
+  const made = new Map<string, string>()
   for (const [i, tab] of snap.tabs.entries()) {
     if (!tab.charts?.length) continue
     const sheet = sheets[i].rel!.target
@@ -301,7 +304,7 @@ export async function writeCharts(file: Buffer, snap: Snapshot, read: ReadCells)
     for (const chart of tab.charts) {
       const ex = chart.xml.includes(CHARTEX) && parseXml(chart.xml).documentElement!.namespaceURI === CHARTEX
       const path = `xl/charts/${ex ? 'chartEx' : 'chart'}${++count}.xml`
-      add(path, ex ? CHARTEX_MIME : CHART_MIME, putRefs(chart.xml, chart.refs, read), addParts(chart.parts))
+      add(path, ex ? CHARTEX_MIME : CHART_MIME, putRefs(chart.xml, chart.refs, read, made), addParts(chart.parts))
       const id = `rId${links.push({ id: `rId${links.length + 1}`, type: ex ? CHARTEX_REL : `${REL}/chart`, target: path })}`
       const frame = drawing.importNode(parseXml(chart.frame ?? FRAME).documentElement!, true) as Element
       for (const e of all(frame, 'chart')) for (const a of relAttributes(e)) a.value = id

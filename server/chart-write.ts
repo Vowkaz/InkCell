@@ -2,7 +2,7 @@ import type { Document, Element } from '@xmldom/xmldom'
 import { z } from 'zod'
 import { CHART_LIGHT } from '../shared/chart-colors.ts'
 import type { ChartRef } from '../shared/types.ts'
-import { above, all, cut, down, kids, make, parseXml, places, tidy, toXml, writeRef, writeTitleText } from './chart-xml.ts'
+import { above, all, clean, cut, down, DRAWN, kids, make, parseXml, places, tidy, toXml, writeRef, writeTitleText } from './chart-xml.ts'
 
 /*
  * Makes and changes charts for scripts. A new chart is a blank one that gets the same changes as any other,
@@ -65,8 +65,6 @@ function put(parent: Element, child: Element, order: keyof typeof ORDER): Elemen
 const set = (parent: Element, name: string, val: string | number, order: keyof typeof ORDER) => { cut(down(parent, name)); return put(parent, make(parent, name, { val }), order) }
 const ensure = (parent: Element, name: string, order: keyof typeof ORDER) => down(parent, name) ?? put(parent, make(parent, name), order)
 const val = (e: Element | undefined, ...path: string[]) => down(e, ...path)?.getAttribute('val') ?? undefined
-/** Characters that XML cannot hold would make the exported file unreadable. */
-const clean = (text: string) => text.replace(/[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu, '')
 
 const draw = (like: Element, name: string, attributes: Record<string, string | number> = {}) => {
   const e = like.ownerDocument!.createElementNS(A, `a:${name}`)
@@ -84,7 +82,6 @@ function setFill(props: Element, fill: string | Element) {
 
 const groupsOf = (doc: Document) => kids(all(doc, 'plotArea')[0]).filter(e => /Chart$/.test(e.localName!))
 const axesOf = (doc: Document) => kids(all(doc, 'plotArea')[0]).filter(e => /Ax$/.test(e.localName!))
-const plain = /^(bar|line|area|pie|doughnut|scatter)Chart$/
 const isLine = (g: Element) => /^(line|scatter)Chart$/.test(g.localName!)
 const isRound = (g: Element) => /^(pie|doughnut)Chart$/.test(g.localName!)
 const FILE_KIND: Record<string, Kind> = { lineChart: 'lines', areaChart: 'area', pieChart: 'pie' }
@@ -133,12 +130,12 @@ function write(xml: string, refs: ChartRef[], o: ChartEdit, cells: Cells, fresh 
   }
   const groups = groupsOf(doc)
   const deep = (['series', 'categories', 'stacked', 'colors', 'labels'] as const).find(k => o[k] !== undefined)
-  if (deep && !groups.every(g => plain.test(g.localName!))) throw new Error(`${deep} cannot change in this kind of chart. Give it a type too, and it is made again as that type.`)
+  if (deep && !groups.every(g => DRAWN.test(g.localName!))) throw new Error(`${deep} cannot change in this kind of chart. Give it a type too, and it is made again as that type.`)
 
   const reference = (ref: ChartRef, numeric: boolean, like: Element) => {
     const f = make(like, 'f', {}, writeRef(ref))
     live.set(f, ref)
-    const wide = !numeric && ref.areas.some(x => x.r2 > x.r1 && x.c2 > x.c1)
+    const wide = ref.areas.some(x => x.r2 > x.r1 && x.c2 > x.c1)
     return make(like, wide ? 'multiLvlStrRef' : numeric ? 'numRef' : 'strRef', {}, f)
   }
   const fill = (ser: Element, name: string, ref: ChartRef, numeric: boolean) => { cut(down(ser, name)); put(ser, make(ser, name, {}, reference(ref, numeric, ser)), 'ser') }
@@ -169,7 +166,9 @@ function write(xml: string, refs: ChartRef[], o: ChartEdit, cells: Cells, fresh 
     const model = down(old[0], old[0] ? role(old[0], 'cat') : 'cat')
     const shared = model && [...live.keys()].find(f => above(f, model.localName!) === model && !above(f, 'ext'))
     const common = shared && live.get(shared)
-    let id = Math.max(-1, ...old.map(s => Number(val(s, 'idx') ?? 0)))
+    // Series that a person filtered out stay in the file, and count too.
+    const unseen = all(doc, 'ser').filter(s => above(s, 'ext'))
+    let id = Math.max(-1, ...[...old, ...unseen].map(s => Number(val(s, 'idx') ?? 0)))
     for (const s of free) cut(s)
     const taken = new Set(old.filter(s => !free.has(s)).map(used))
     o.series.forEach((s, i) => {
@@ -182,6 +181,7 @@ function write(xml: string, refs: ChartRef[], o: ChartEdit, cells: Cells, fresh 
         // Without this, programs draw curves.
         if (isLine(groups[0])) put(ser, make(ser, 'smooth', { val: 0 }), 'ser')
         if (isLine(groups[0]) && ours) dots(ser, cells.points(cells.ref(s.values)) <= 40, color)
+        if (isLine(groups[0]) && old[0] && bare(old[0])) { const ln = draw(ser, 'ln'); ln.appendChild(draw(ser, 'noFill')); cut(down(ser, 'spPr')); ensure(ser, 'spPr', 'ser').appendChild(ln); dots(ser, true, ours ? color : undefined) }
         if (common && !s.categories && !o.categories) fill(ser, role(ser, 'cat'), common, cells.numeric(common))
       } else (ser.parentNode as Element).insertBefore(ser, kids(ser.parentNode as Element).filter(e => e.localName === 'ser').at(-1)!.nextSibling)
       if (!found[i] || reads(ser) !== wanted[i]) setValues(ser, s.values)
@@ -189,6 +189,7 @@ function write(xml: string, refs: ChartRef[], o: ChartEdit, cells: Cells, fresh 
       if (s.categories) setCategories(ser, s.categories)
       set(ser, 'order', i, 'ser')
     })
+    unseen.forEach((s, i) => down(s, 'order')?.setAttribute('val', String(o.series!.length + i)))
   }
   if (o.categories) for (const s of series()) setCategories(s, o.categories)
   if (groups.some(isRound) && series().length > 1 && groups.some(g => g.localName === 'pieChart')) throw new Error('A pie shows one series. Give it one, or use another type.')
@@ -241,10 +242,14 @@ function mainAxes(doc: Document): [Element?, Element?] {
   return a?.localName === 'valAx' && b && b.localName !== 'valAx' ? [b, a] : [a, b]
 }
 
+/** A series of dots, whose line was made invisible. */
+const bare = (ser: Element) => !!down(ser, 'spPr', 'ln', 'noFill')
 function paint(ser: Element, fill: string | Element) {
   const props = ensure(ser, 'spPr', 'ser')
   if (!isLine(ser.parentNode as Element)) return setFill(props, fill)
   let ln = down(props, 'ln')
+  // Only its dots show, and `dots` gives them their colour.
+  if (bare(ser)) return
   if (!ln) { ln = draw(props, 'ln', { w: 28575, cap: 'rnd' }); put(props, ln, 'shape'); ln.appendChild(draw(props, 'round')) }
   setFill(ln, fill)
 }
@@ -262,7 +267,7 @@ function paintPoint(ser: Element, at: number, color: string) {
 function dots(ser: Element, show: boolean | undefined, color?: string) {
   if (!isLine(ser.parentNode as Element)) return
   if (show !== undefined) { cut(down(ser, 'marker')); const m = put(ser, make(ser, 'marker'), 'ser'); m.appendChild(make(m, 'symbol', { val: show ? 'circle' : 'none' })); if (show) m.appendChild(make(m, 'size', { val: 6 })) }
-  const m = down(ser, 'marker')
+  const m = down(ser, 'marker') ?? (color && bare(ser) ? put(ser, make(ser, 'marker'), 'ser') : undefined)
   if (!m || !color || val(m, 'symbol') === 'none') return
   const props = ensure(m, 'spPr', 'marker')
   setFill(props, color)
@@ -343,6 +348,9 @@ function rebuild(doc: Document, kind: Kind, count: number): string[] {
   drop('the mix of types', new Set(groups.map(g => g.localName)).size > 1)
   drop('the second axis', new Set(groups.map(g => val(g, 'axId'))).size > 1)
   drop('the 3D look', groups.some(g => /3DChart$/.test(g.localName!)))
+  const stacked = [...new Set(groups.map(g => val(g, 'grouping')))].find(x => x === 'stacked' || x === 'percentStacked')
+  drop('stacking', !!stacked && kind === 'pie')
+  drop('the logarithmic scale', has('logBase'))
   drop('trend lines', has('trendline'))
   drop('error bars', has('errBars'))
   drop('guide lines', has('dropLines', 'hiLowLines', 'upDownBars', 'serLines'))
@@ -393,5 +401,6 @@ function rebuild(doc: Document, kind: Kind, count: number): string[] {
     if (to === y) for (const name of ['max', 'min']) { const e = down(from, 'scaling', name); if (e) put(down(to, 'scaling')!, e, 'scaling') }
     for (const b of all(down(to, 'title') ?? make(to, 'none'), 'bodyPr')) lean(b, /^[lr]$/.test(val(to, 'axPos') ?? ''))
   }
+  if (stacked && kind !== 'pie') stack(doc, stacked === 'percentStacked' ? 'percent' : true)
   return [...lost]
 }

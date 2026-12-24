@@ -29,6 +29,7 @@ const messages = [
   'Changed the chart "Sales" in Data',
   'Created the chart "Sales" in Data',
   'The new type of the chart "Sales" in Data left out trend lines, gradients and pictures, the second axis',
+  'Charts in "Data" that lost series hidden by a filter, because their data could not be followed: 1.', 'The new type of the chart "Sales" in Data left out stacking, the logarithmic scale',
 ]
 it('translates every message of the server', () => {
   for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {

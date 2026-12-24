@@ -145,7 +145,12 @@ watch([() => props.version, () => props.tab.name], async ([version, tab], old) =
   try {
     const got = await api<{ version: number; charts: ChartView[] }>('GET', `/books/${props.book}/charts?${new URLSearchParams({ tab })}`)
     if (tab === props.tab.name && version === props.version) charts.value = got.charts
-  } catch (e) { if (tab === props.tab.name && version === props.version && !props.locked) emit('error', (e as Error).message) }
+  } catch (e) {
+    if (tab !== props.tab.name || version !== props.version) return
+    // Lets go of a chart that waits for its new place.
+    charts.value = [...charts.value]
+    if (!props.locked) emit('error', (e as Error).message)
+  }
 }, { immediate: true })
 const chartPlace = ({ r, c, dx, dy }: ChartAt) => { const i = Math.min(c, cols.value - 1); return { x: lefts.value[i] + Math.min(dx, width(i)), y: topOf(r) + ROW + Math.min(dy, height(r)) } }
 function chartFind(x: number, y: number) {

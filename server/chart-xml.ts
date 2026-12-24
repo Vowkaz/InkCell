@@ -7,6 +7,8 @@ import type { CellView, Chart, ChartRef, Rect } from '../shared/types.ts'
 export const LAST_ROW = 1_048_575
 export const LAST_COL = 16_383
 export const MAX_CHARTS = 200
+/** Excel takes far fewer. More than this only makes a file slow to read. */
+const MAX_AREAS = 1000
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 export function parseXml(xml: string): Document {
@@ -24,12 +26,14 @@ export const cut = (e: Element | undefined) => { e?.parentNode?.removeChild(e) }
 export const above = (e: Element, ...names: string[]): Element | undefined => {
   for (let x = e.parentNode as Element | null; x?.nodeType === 1; x = x.parentNode as Element | null) if (names.includes(x.localName!)) return x
 }
+/** Without the characters that XML cannot hold, which would make a file unreadable. */
+export const clean = (text: string) => text.replace(/[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu, '')
 /** A new element with the namespace and prefix of another. */
 export function make(like: Element, name: string, attributes: Record<string, string | number> = {}, ...children: (Element | string)[]): Element {
   const doc = like.ownerDocument!
   const e = doc.createElementNS(like.namespaceURI, like.prefix ? `${like.prefix}:${name}` : name)
-  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, String(v))
-  for (const x of children) e.appendChild(typeof x === 'string' ? doc.createTextNode(x) : x)
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, clean(String(v)))
+  for (const x of children) e.appendChild(typeof x === 'string' ? doc.createTextNode(clean(x)) : x)
   return e
 }
 /** The attributes that name a relationship, such as r:id and r:embed. */
@@ -67,6 +71,7 @@ export function readRef(text: string, tabs: string[], names: (name: string, tab?
   let tab: string | undefined
   const areas: Rect[] = []
   for (const piece of split(formula, ',')) {
+    if (areas.length > MAX_AREAS) return null
     const parts = split(piece.trim(), '!')
     const cells = parts.pop()!
     const owner = parts.join('!').replace(/^'(.*)'$/s, '$1').replaceAll("''", "'")
@@ -99,6 +104,8 @@ export function writeRef({ tab, areas }: ChartRef): string {
   return each.length > 1 ? `(${each.join(',')})` : each[0]
 }
 
+/** The groups that the app can draw. */
+export const DRAWN = /^(bar|line|area|pie|doughnut|scatter)Chart$/
 /** The series that show. Those a person filtered out are kept in an extension. */
 const series = (doc: Document) => all(doc, 'ser', 'series').filter(e => !above(e, 'ext'))
 const isEx = (doc: Document) => doc.documentElement!.namespaceURI!.includes('chartex')
@@ -113,7 +120,7 @@ function freeze(f: Element) {
   const texts = cache ? all(cache, 'pt').map(p => down(p, 'v')?.textContent ?? '') : []
   if (within.localName === 'tx') {
     // A series takes the text itself, and a title takes a paragraph.
-    if (above(ref, 'ser')) within.replaceChild(make(ref, 'v', {}, texts.join(' ')), ref)
+    if ((within.parentNode as Element).localName === 'ser') within.replaceChild(make(ref, 'v', {}, texts.join(' ')), ref)
     else writeTitleText(within, texts.join(' '))
     return
   }
@@ -130,7 +137,7 @@ export function writeTitleText(tx: Element, text: string) {
   const doc = tx.ownerDocument!
   const a = (name: string, ...children: (Element | string)[]) => {
     const e = doc.createElementNS(DRAWING, `a:${name}`)
-    for (const x of children) e.appendChild(typeof x === 'string' ? doc.createTextNode(x) : x)
+    for (const x of children) e.appendChild(typeof x === 'string' ? doc.createTextNode(clean(x)) : x)
     return e
   }
   for (const e of kids(tx)) cut(e)
@@ -138,22 +145,24 @@ export function writeTitleText(tx: Element, text: string) {
 }
 
 /** Reads a chart of a file. Null when it has nothing that this app could keep. */
-export function takeIn(xml: string, resolve: (text: string) => ChartRef | null): { xml: string; refs: ChartRef[]; frozen: boolean; pivot: boolean } | null {
+export function takeIn(xml: string, resolve: (text: string) => ChartRef | null): { xml: string; refs: ChartRef[]; frozen: boolean; pivot: boolean; hidden: boolean } | null {
   const doc = parseXml(xml)
   const ex = isEx(doc)
   const pivot = all(doc, 'pivotSource').length > 0
   if (pivot) for (const e of all(doc, 'pivotSource', 'pivotFmts', 'pivotOptions', 'pivotOptions16')) cut(above(e, 'ext') ?? e)
-  let frozen = false
-  const refs: ChartRef[] = []
+  let frozen = false, hidden = false
+  const live = new Map<Element, ChartRef>()
   for (const f of places(doc)) {
     const ref = resolve(f.textContent!)
-    if (ref) { refs.push(ref); continue }
+    if (ref) { live.set(f, ref); continue }
     if (ex) return null
     if (!above(f, 'ext')) frozen = true
+    else if (above(f, 'ser') && above(above(f, 'ser')!, 'ext')) hidden = true
     freeze(f)
   }
   if (!series(doc).length) return null
-  return { xml: toXml(doc), refs, frozen, pivot }
+  // What was frozen can take other places out with it.
+  return { xml: toXml(doc), refs: places(doc).map(f => live.get(f)!), frozen, pivot, hidden }
 }
 
 /** Takes out what read cells that no longer exist. Null when no series is left, and `lost` counts the series that went. */
@@ -174,9 +183,10 @@ export function dropRefs(xml: string, refs: ChartRef[], dead: Set<number>): { xm
     else if (above(f, 'title')) cut(above(f, 'title'))
     else freeze(f)
   }
-  tidy(doc)
   const after = series(doc).length
-  if (!after) return null
+  // A type the app does not know may not work with fewer series, as a stock chart does not.
+  if (!after || (after < before && kids(all(doc, 'plotArea')[0]).some(e => /Chart$/.test(e.localName!) && !DRAWN.test(e.localName!)))) return null
+  tidy(doc)
   return { xml: toXml(doc), refs: places(doc).map(f => live.get(f)!), lost: before - after }
 }
 
@@ -206,39 +216,53 @@ export function directions(doc: Document, refs: ChartRef[]): boolean[] {
   })
 }
 
+const escape = (text: string) => clean(text).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
+/** Where each kind of reference keeps its values, and whether they are numbers. */
+const CACHES = new Map<string, [string, boolean]>([['numRef', ['numCache', true]], ['strRef', ['strCache', false]], ['multiLvlStrRef', ['multiLvlStrCache', false]], ['datalabelsRange', ['dlblRangeCache', false]], ['numDim', ['lvl', true]], ['strDim', ['lvl', false]]])
+
 /** The XML with its ranges and, next to each, the values that programs show without calculating. */
-export function putRefs(xml: string, refs: ChartRef[], read: ReadCells): string {
+export function putRefs(xml: string, refs: ChartRef[], read: ReadCells, made = new Map<string, string>()): string {
   const doc = parseXml(xml)
   const ways = directions(doc, refs)
   const every = !leavesHiddenOut(doc)
+  // Points are written as text and go in at the end: as elements, a long range would take seconds.
+  const insides: string[] = []
+  const inside = (text: string) => `\uE000${insides.push(text) - 1}\uE001`
   places(doc).forEach((f, i) => {
     f.textContent = writeRef(refs[i])
     const owner = f.parentNode as Element
     const kind = owner.localName!
     const levels = () => read(refs[i], ways[i], every)
-    if (kind === 'txData') { const v = down(owner, 'v'); if (v) v.textContent = levels().flat().map(c => display(c)).join(' '); return }
-    const [cacheName, numeric] = ({ numRef: ['numCache', true], strRef: ['strCache', false], multiLvlStrRef: ['multiLvlStrCache', false], datalabelsRange: ['dlblRangeCache', false], numDim: ['lvl', true], strDim: ['lvl', false] } as Record<string, [string, boolean]>)[kind] ?? []
+    if (kind === 'txData') { const v = down(owner, 'v'); if (v) v.textContent = clean(levels().flat().map(c => display(c)).join(' ')); return }
+    const [cacheName, numeric] = CACHES.get(kind) ?? []
     if (!cacheName) return
-    const cells = levels()
-    const count = Math.max(0, ...cells.map(l => l.length))
-    const text = (c: CellView) => (numeric ? (typeof c.v === 'number' && !c.e ? String(c.v) : null) : c.v === null ? null : display(c))
     // Even in an extension, the points belong to the main namespace.
     const like = kind === 'datalabelsRange' ? doc.documentElement! : owner
-    const points = (level: CellView[], wrap: boolean) => level.flatMap((c, idx) => { const t = text(c); return t === null ? [] : [make(like, 'pt', { idx }, wrap ? make(like, 'v', {}, t) : t)] })
+    const p = like.prefix ? `${like.prefix}:` : ''
     const old = kids(owner, cacheName)
-    const code = cells.flat().find(c => c.v !== null)?.s?.numFmt ?? 'General'
+    const key = JSON.stringify([kind, p, writeRef(refs[i]), ways[i], every])
+    const once = (build: () => string) => { let text = made.get(key); if (text === undefined) made.set(key, text = build()); return text }
+    const text = (c: CellView) => (numeric ? (typeof c.v === 'number' && !c.e ? String(c.v) : null) : c.v === null ? null : display(c))
+    const points = (level: CellView[], wrap: boolean) => level.map((c, idx) => { const t = text(c); return t === null ? '' : `<${p}pt idx="${idx}">${wrap ? `<${p}v>` : ''}${escape(t)}${wrap ? `</${p}v>` : ''}</${p}pt>` }).join('')
+    const codeOf = (cells: CellView[][]) => cells.flat().find(c => c.v !== null)?.s?.numFmt ?? 'General'
     if (cacheName === 'lvl') {
+      const cells = levels()
       for (const e of old) cut(e)
-      for (const l of [...cells].reverse()) owner.appendChild(make(owner, 'lvl', { ptCount: count, ...(numeric && { formatCode: code }) }, ...points(l, false)))
+      for (const l of [...cells].reverse()) owner.appendChild(make(owner, 'lvl', { ptCount: Math.max(0, ...cells.map(x => x.length)), ...(numeric && { formatCode: codeOf(cells) }) }, inside(points(l, false))))
       return
     }
-    const total = make(like, 'ptCount', { val: count })
-    const cache = make(owner, cacheName, {}, ...(kind === 'multiLvlStrRef' ? [total, ...[...cells].reverse().map(l => make(owner, 'lvl', {}, ...points(l, true)))]
-      : [...(numeric ? [make(owner, 'formatCode', {}, code)] : []), total, ...points(cells.length > 1 ? Array.from({ length: count }, (_, p): CellView => ({ v: cells.map(l => (l[p] ? display(l[p]) : '')).filter(Boolean).join(' ') })) : (cells[0] ?? []), true)]))
+    const cache = make(owner, cacheName, {}, inside(once(() => {
+      const cells = levels()
+      const count = Math.max(0, ...cells.map(l => l.length))
+      const total = `<${p}ptCount val="${count}"/>`
+      if (kind === 'multiLvlStrRef') return total + [...cells].reverse().map(l => `<${p}lvl>${points(l, true)}</${p}lvl>`).join('')
+      const flat = cells.length > 1 ? Array.from({ length: count }, (_, n): CellView => ({ v: cells.map(l => (l[n] ? display(l[n]) : '')).filter(Boolean).join(' ') })) : cells[0] ?? []
+      return `${numeric ? `<${p}formatCode>${escape(codeOf(cells))}</${p}formatCode>` : ''}${total}${points(flat, true)}`
+    })))
     if (old[0]) owner.replaceChild(cache, old[0])
     else owner.insertBefore(cache, f.nextSibling)
   })
-  return toXml(doc)
+  return toXml(doc).replace(/\uE000(\d+)\uE001/g, (all, n) => insides[Number(n)] ?? all)
 }
 
 /** False when a chart also shows the rows and columns that are hidden. */

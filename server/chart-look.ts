@@ -179,8 +179,9 @@ export function readLook(chart: Chart, read: ReadCells, palette: Record<string, 
   const catCode = format(categories)
   if (x?.localName === 'dateAx' && isDateFmt(catCode)) {
     const days = numbers(categories).filter(v => v !== null)
-    const gaps = days.slice(1).map((d, i) => d - days[i])
-    if (gaps.some(d => d <= 0) || Math.max(...gaps, 1) > 1.5 * Math.min(...gaps, 1e9)) simplified = true
+    let [least, most] = [Infinity, 1]
+    for (let i = 1; i < days.length; i++) { const gap = days[i] - days[i - 1]; least = Math.min(least, gap); most = Math.max(most, gap) }
+    if (least <= 0 || most > 1.5 * least) simplified = true
   }
   const code = down(x, 'numFmt')
   if (code && kinds[0] !== 'scatter' && /^(0|false)$/.test(code.getAttribute('sourceLinked') ?? '1')) { const numFmt = code.getAttribute('formatCode')!; if (numFmt !== 'General') categories = categories.map(c => (typeof c.v === 'number' ? { v: c.v, s: { numFmt } } : c)) }

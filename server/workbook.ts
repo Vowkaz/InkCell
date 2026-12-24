@@ -630,7 +630,7 @@ export class Workbook {
     this.touched = this.touched.map(x => (x.tab !== t.name ? x : isRow ? { ...x, r1: move(x.r1), r2: move(x.r2) } : { ...x, c1: move(x.c1), c2: move(x.c2) }))
     const wide = isRow ? LAST_ROW : LAST_COL
     const cell = <X extends Corner>(x: X): X => (isRow ? { ...x, r: move(x.r) } : { ...x, c: move(x.c) })
-    this.moveCharts(t, x => { const [a, b] = isRow ? [x.r1, x.r2] : [x.c1, x.c2]; return [move(a), b === wide ? b : Math.min(wide, move(b))] }, isRow, cell)
+    this.moveCharts(t, x => { const [a, b] = isRow ? [x.r1, x.r2] : [x.c1, x.c2]; return b === wide ? [a && move(a), b] : [move(a), Math.min(wide, move(b))] }, isRow, cell)
     const last = { r: Math.max(rows - 1, 0), c: Math.max(cols - 1, 0) }
     this.touch(t, isRow ? { r1: at, r2: at + count - 1, c1: 0, c2: last.c } : { r1: 0, r2: last.r, c1: at, c2: at + count - 1 })
   }
@@ -703,7 +703,9 @@ export class Workbook {
     const { charts } = this.tab(tabName)
     const palette = readPalette(this.theme)
     this.hiddenNow = new Map()
-    try { return charts.map(c => readLook(c, (ref, vertical, every) => this.chartCells(ref, vertical, every), palette)) } finally { this.hiddenNow = undefined }
+    // A chart that cannot be read must not take the others off the screen.
+    const look = (c: Chart): ChartView => { try { return readLook(c, (ref, vertical, every) => this.chartCells(ref, vertical, every), palette) } catch { return { id: c.id, at: c.at, name: String(c.id), ranges: [], type: 'chart', drawn: false } } }
+    try { return charts.map(look) } finally { this.hiddenNow = undefined }
   }
 
   chart(tabName: string, id: number): Chart {
@@ -756,13 +758,19 @@ export class Workbook {
     const { xml, refs } = createChart(o, this.chartWorld(tabName))
     const [w, h] = [Math.round(o.width ?? 560), Math.round(o.height ?? 320)]
     const x = o.at ? this.range(tabName, o.at) : undefined
+    if (x) this.checkBounds(x)
     const id = this.nextChart++
     t.charts.push({ id, at: { ...(x ? { r: x.r1, c: x.c1 } : this.freePlace(t, w, h)), dx: 0, dy: 0, w, h }, refs, xml })
     return id
   }
 
   /** Changes only what is given. Answers with what the chart had and its new type cannot show. */
-  editChart(tabName: string, id: number, { ranges, at, width, height, ...o }: ChartEdit): string[] {
+  editChart(tabName: string, id: number, changes: ChartEdit): string[] {
+    const t = this.tab(tabName), before = structuredClone(this.chart(tabName, id))
+    // A script can go on after an error, and nothing of a change that failed may stay.
+    try { return this.changeChart(tabName, id, changes) } catch (e) { t.charts = t.charts.map(c => (c.id === id ? before : c)); throw e }
+  }
+  private changeChart(tabName: string, id: number, { ranges, at, width, height, ...o }: ChartEdit): string[] {
     const c = this.chart(tabName, id)
     if (ranges) this.setChartRanges(tabName, id, ranges)
     let lost: string[] = []

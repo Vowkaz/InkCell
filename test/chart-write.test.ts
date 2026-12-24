@@ -39,7 +39,7 @@ it('writes elements in the order Excel asks for', () => {
   const names = (e: string) => Array.from(all(doc, e)[0].childNodes).map(n => (n as { localName?: string }).localName)
   expect(names('chart')).toEqual(['title', 'autoTitleDeleted', 'plotArea', 'legend', 'plotVisOnly', 'dispBlanksAs'])
   expect(names('plotArea')).toEqual(['layout', 'barChart', 'catAx', 'valAx'])
-  expect(names('barChart')).toEqual(['barDir', 'grouping', 'varyColors', 'ser', 'ser', 'gapWidth', 'axId', 'axId'])
+  expect(names('barChart')).toEqual(['barDir', 'grouping', 'varyColors', 'ser', 'ser', 'gapWidth', 'overlap', 'axId', 'axId'])
   expect(names('ser')).toEqual(['idx', 'order', 'tx', 'spPr', 'dLbls', 'cat', 'val'])
   expect(names('valAx')).toEqual(['axId', 'scaling', 'delete', 'axPos', 'majorGridlines', 'title', 'numFmt', 'majorTickMark', 'minorTickMark', 'tickLblPos', 'spPr', 'crossAx', 'crosses', 'crossBetween'])
   expect(names('legend')).toEqual(['legendPos', 'overlay'])
