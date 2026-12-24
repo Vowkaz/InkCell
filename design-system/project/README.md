@@ -33,6 +33,14 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o conteúdo das célu
 - Até 860px, aparece a planilha ou a conversa, uma por vez, e a coluna A fica fixa. Botões têm 32px de altura e campos, 16px de letra, porque o celular dá zoom em campos menores.
 - A planilha é densa (linhas de 28px, até a pessoa arrastar a borda; a borda fica `carbon` sob o mouse). A conversa é folgada (`space-6` entre pedidos).
 
+## Gráficos
+
+- Um gráfico é conteúdo, como as células: usa a Archivo e não leva enfeites de terminal. Só o que mexe nele tem cara de interface, como `[x]` e a alça do canto.
+- As cores são as do arquivo. No tema escuro, `darkMark` clareia na tela só o que sumiria no fundo. Textos usam `ink` e `ink-soft`, nunca a cor da série.
+- Linhas da grade em `rule`, eixo em `edge`, borda em `edge`. Selecionado, a borda fica `carbon`.
+- Gráfico que o app não desenha vira uma caixa que diz o tipo, os intervalos e que ele continua no arquivo. Nada some sem explicação.
+- A dica sob o mouse repete o que está nas células; ela nunca é o único lugar de um número.
+
 ## Arte em pixels
 
 A arte aparece onde a pessoa chega ou espera, nunca sobre os dados. Tudo parte da mesma ideia: células que viram colunas.

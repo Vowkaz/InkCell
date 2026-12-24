@@ -3,8 +3,9 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useTemplateR
 import { cellName, colName, rectName } from '../../shared/a1.ts'
 import { splitDelimited } from '../../shared/delimited.ts'
 import { display, editable, typedNumber } from '../../shared/format.ts'
-import type { CellView, Change, Rect, TabInfo } from '../../shared/types.ts'
+import type { CellView, Change, ChartAt, ChartView, Rect, TabInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import ChartLayer from './ChartLayer.vue'
 import { t } from './lang.ts'
 import { rowMap, rowTops } from './rows.ts'
 import { darkFill, darkText } from './shade.ts'
@@ -24,8 +25,10 @@ const editing = ref<{ r: number; c: number; text: string } | null>(null)
 const chunks = reactive(new Map<string, { version: number; cells: CellView[][]; needs: number[] }>())
 const loading = new Set<string>()
 
-const rows = computed(() => Math.max(100, props.tab.rows + 30))
-const cols = computed(() => Math.max(26, props.tab.cols + 5))
+const charts = ref<ChartView[]>([])
+/** The sheet goes on under the charts, which can be past the last cell. */
+const rows = computed(() => Math.max(100, props.tab.rows + 30, ...charts.value.map(x => x.at.r + Math.ceil(x.at.h / LOWEST) + 5)))
+const cols = computed(() => Math.max(26, props.tab.cols + 5, ...charts.value.map(x => x.at.c + Math.ceil(x.at.w / NARROWEST) + 3)))
 /** On a narrow screen the first column stays in place while the others scroll, because it usually has the names. */
 const small = matchMedia('(max-width: 860px)')
 const pinned = ref(small.matches)
@@ -135,6 +138,21 @@ function load() {
     const key = `${a}:${b}`
     if (!loading.has(key) && (chunks.get(key)?.version ?? 0) < props.version) void fetchChunk(key, a, b)
   }
+}
+watch([() => props.version, () => props.tab.name], async ([version, tab], old) => {
+  if (tab !== old?.[1] || !props.tab.charts) charts.value = []
+  if (!props.tab.charts) return
+  try {
+    const got = await api<{ version: number; charts: ChartView[] }>('GET', `/books/${props.book}/charts?${new URLSearchParams({ tab })}`)
+    if (tab === props.tab.name && version === props.version) charts.value = got.charts
+  } catch (e) { if (tab === props.tab.name && version === props.version && !props.locked) emit('error', (e as Error).message) }
+}, { immediate: true })
+const chartPlace = ({ r, c, dx, dy }: ChartAt) => { const i = Math.min(c, cols.value - 1); return { x: lefts.value[i] + Math.min(dx, width(i)), y: topOf(r) + ROW + Math.min(dy, height(r)) } }
+function chartFind(x: number, y: number) {
+  const across = Math.max(x, HEAD.value), below = Math.max(y - ROW, 0)
+  const after = lefts.value.findIndex(l => l > across)
+  const c = after < 0 ? cols.value - 1 : Math.max(0, after - 1), place = tops.value.at(below)
+  return { r: map.value.at(place), c, dx: Math.round(across - lefts.value[c]), dy: Math.round(below - tops.value.top(place)) }
 }
 watch(() => props.version, () => { if (sizing.value?.saving) sizing.value = null })
 watch(() => props.tab.name, () => { chunks.clear(); grip = null; sizing.value = null; editing.value = null; menu.value = null; pick(0, 0) })
@@ -382,6 +400,7 @@ defineExpose({ show })
           <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template><button v-if="isHead(r, c)" type="button" class="thmenu" tabindex="-1" :data-menu="cellName(r, c)" :class="{ on: filteredBy(r, c) }" :aria-label="t.columnMenu(shown(r, c) || colName(c), filteredBy(r, c))" aria-haspopup="dialog" @pointerdown.stop @dblclick.stop @click="openMenu(r, c, $event.currentTarget as Element)">v</button></div>
         </template>
       </div>
+      <ChartLayer v-if="charts.length" :book="book" :tab="tab.name" :version="version" :charts="charts" :place="chartPlace" :find="chartFind" :seen="view" :busy="busy" @error="emit('error', $event)" @leave="scroller?.focus()" />
     </div>
   </div>
   <TableMenu v-if="menu && menuTable" :book="book" :tab="tab.name" :row="menu.r" :column="menu.c" :title="shown(menu.r, menu.c) || colName(menu.c)" :filter="menuTable.filters[menu.c]" :at="menu.at" @close="closeMenu" @error="emit('error', $event)" />

@@ -56,3 +56,11 @@ export const darkText = (hex: string, fill = SHEET) => once(`${hex} ${fill}`, ()
     if (to >= 1 || contrast(out, fill) >= 4.5) return out
   }
 })
+/** A bar or line keeps its hue and becomes light enough to stand out on the dark sheet. */
+export const darkMark = (hex: string) => once(`mark ${hex}`, () => {
+  const { l, c, h } = toLab(hex)
+  for (let to = l; ; to += .02) {
+    const out = toHex({ l: Math.min(to, 1), c, h })
+    if (to >= 1 || contrast(out, SHEET) >= 3) return out
+  }
+})

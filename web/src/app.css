@@ -176,3 +176,29 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 .btn-ref:hover { text-decoration: line-through; }
 /* Numbers sit on the right, so the room on their left goes to the digits. */
 .scroller .cell.num { padding-left: 2px; }
+
+/* Charts are content, like the cells: no ASCII on them, only on what handles them. */
+.chart { position: absolute; top: 0; left: 0; z-index: 1; margin: 0; border: 1px solid var(--edge); background: var(--sheet); cursor: move; user-select: none; }
+.chart.on { border-color: var(--carbon); outline: 1px solid var(--carbon); touch-action: none; }
+.chart:focus-visible { outline: 2px solid var(--carbon); outline-offset: 0; }
+.chart.moving { opacity: .85; }
+.chart > .thmenu, .chart > .grip { display: none; }
+.chart.on > .thmenu, .chart.on > .grip { display: block; }
+.chart > .grip { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border: 2px solid var(--sheet); background: var(--carbon); cursor: nwse-resize; touch-action: none; }
+.chartfigure { position: relative; height: 100%; font: 450 13px/18px var(--font-sans); font-variant-numeric: tabular-nums; }
+.chartfigure svg { display: block; overflow: hidden; }
+.chartfigure text { fill: var(--ink-soft); }
+.chartfigure text.title { fill: var(--ink); font-size: 15px; font-weight: 650; }
+.chartfigure text.label { fill: var(--ink); }
+.chartfigure .grid { stroke: var(--rule); }
+.chartfigure .axis { stroke: var(--edge); }
+.chartfigure .stroke { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chartfigure .area { opacity: .75; }
+.chartfigure .slice, .chartfigure .dot { stroke: var(--sheet); stroke-width: 1.5; }
+.chartfigure p { margin: 0; padding: 0 10px; overflow: hidden; color: var(--ink-soft); text-overflow: ellipsis; white-space: nowrap; }
+.charttip { position: absolute; z-index: 1; display: grid; max-width: 260px; padding: var(--space-1) var(--space-2); border: 1px solid var(--ink); background: var(--sheet); color: var(--ink-soft); pointer-events: none; }
+.charttip b, .charttip strong { color: var(--ink); font-weight: 650; }
+.charttip i { display: inline-block; width: 12px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.undrawn { display: grid; align-content: center; justify-items: center; gap: var(--space-1); height: 100%; padding: var(--space-2); overflow: hidden; background: var(--frame); color: var(--ink-soft); font: 450 13px/18px var(--font-sans); text-align: center; }
+.undrawn b { color: var(--ink); font-size: 15px; }
+@media (max-width: 860px) { .chart > .grip { right: -12px; bottom: -12px; width: 24px; height: 24px; } }
