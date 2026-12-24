@@ -1,7 +1,8 @@
 import { DetailedCellError, HyperFormula, type RawCellContent, type SimpleCellAddress, type SimpleCellRange } from 'hyperformula'
 import { cellName, colName, parseRange } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { CellView, Change, Chart, ChartRef, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
+import type { CellView, Change, Chart, ChartAt, ChartRef, Corner, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
+import { chartName, dropRefs, LAST_COL, LAST_ROW, readRef, writeRef } from './chart-xml.ts'
 
 export const MAX_ROWS = 200_000
 export const MAX_COLS = 1_000
@@ -78,6 +79,7 @@ export class Workbook {
   private touched: Change[] = []
   private theme?: string
   private nextChart = 1
+  private chartNotes: string[] = []
   /** Values when tracking started, by tab id, kept in current coordinates. */
   private before = new Map<number, Raw[][]>()
 
@@ -441,6 +443,7 @@ export class Workbook {
     if (!x || x.r2 === x.r1) throw new Error(NO_LIST)
     const old = t.tables.filter(o => overlap(o, x))
     const filters = Object.fromEntries(old.flatMap(o => Object.entries(o.filters)).filter(([c]) => Number(c) >= x.c1 && Number(c) <= x.c2))
+    for (const o of old) if (o.r1 === x.r1 && x.c1 <= o.c1 && x.c2 >= o.c2 && x.r2 > o.r2) this.growCharts(t.name, o, x.r2)
     t.tables = [...t.tables.filter(o => !old.includes(o)), { r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2, filters }].sort((a, b) => a.r1 - b.r1 || a.c1 - b.c1)
     return x
   }
@@ -468,6 +471,7 @@ export class Workbook {
       if (below) for (let c = table.c1; c <= table.c2; c++) taken ||= had(table.r2 + 1, c)
       if (beside) for (let r = table.r1; r <= table.r2; r++) taken ||= had(r, table.c2 + 1)
       if (taken || (below && (this.namedTotal(t, next, table.r2 + 1) || this.addsUp(t, next, table.r2 + 1)))) continue
+      if (below) this.growCharts(t.name, table, next.r2)
       table.r2 = next.r2; table.c2 = next.c2
     }
   }
@@ -617,6 +621,9 @@ export class Workbook {
     t.tables = t.tables.map(({ r1, r2, c1, c2, filters }) => (isRow ? { r1: move(r1), r2: move(r2), c1, c2, filters }
         : { r1, r2, c1: move(c1), c2: move(c2), filters: Object.fromEntries(Object.entries(filters).map(([c, f]) => [move(Number(c)), f])) }))
     this.touched = this.touched.map(x => (x.tab !== t.name ? x : isRow ? { ...x, r1: move(x.r1), r2: move(x.r2) } : { ...x, c1: move(x.c1), c2: move(x.c2) }))
+    const wide = isRow ? LAST_ROW : LAST_COL
+    const cell = <X extends Corner>(x: X): X => (isRow ? { ...x, r: move(x.r) } : { ...x, c: move(x.c) })
+    this.moveCharts(t, x => { const [a, b] = isRow ? [x.r1, x.r2] : [x.c1, x.c2]; return [move(a), b === wide ? b : Math.min(wide, move(b))] }, isRow, cell)
     const last = { r: Math.max(rows - 1, 0), c: Math.max(cols - 1, 0) }
     this.touch(t, isRow ? { r1: at, r2: at + count - 1, c1: 0, c2: last.c } : { r1: 0, r2: last.r, c1: at, c2: at + count - 1 })
   }
@@ -646,6 +653,10 @@ export class Workbook {
       if (isRow) return [{ r1: a, r2: b, c1, c2, filters }]
       return [{ r1, r2, c1: a, c2: b, filters: Object.fromEntries(Object.entries(filters).flatMap(([k, f]) => { const c = Number(k); return c >= at && c < end ? [] : [[c < at ? c : c - count, f]] })) }]
     })
+    const wide = isRow ? LAST_ROW : LAST_COL
+    const near = (i: number, d: number): [number, number] => (i < at ? [i, d] : i < end ? [at, 0] : [i - count, d])
+    const cell = <X extends Corner>(x: X): X => { const [i, d] = isRow ? near(x.r, x.dy) : near(x.c, x.dx); return isRow ? { ...x, r: i, dy: d } : { ...x, c: i, dx: d } }
+    this.moveCharts(t, x => { const [a, b] = isRow ? [x.r1, x.r2] : [x.c1, x.c2]; const [p, q] = clip(a, b); return [p, b === wide ? b : q] }, isRow, cell)
     this.touched = this.touched.flatMap(x => {
       if (x.tab !== t.name) return [x]
       const [a, b] = isRow ? clip(x.r1, x.r2) : clip(x.c1, x.c2)
@@ -664,6 +675,7 @@ export class Workbook {
     if (next.toLowerCase() !== name.toLowerCase()) this.checkTabName(next)
     this.hf.renameSheet(t.id, next)
     this.touched = this.touched.map(x => (x.tab === t.name ? { ...x, tab: next } : x))
+    for (const x of this.tabs) for (const c of x.charts) for (const ref of c.refs) if (ref.tab === t.name) ref.tab = next
     t.name = next
   }
 
@@ -673,6 +685,86 @@ export class Workbook {
     this.hf.removeSheet(t.id)
     this.tabs = this.tabs.filter(x => x !== t)
     this.touched = this.touched.filter(x => x.tab !== t.name)
+    this.followCharts(ref => (ref.tab === t.name ? null : ref))
+  }
+
+  /** The charts of a tab. */
+  chartsIn(tabName: string): Chart[] { return this.tab(tabName).charts }
+
+  chart(tabName: string, id: number): Chart {
+    const t = this.tab(tabName)
+    const found = t.charts.find(c => c.id === id)
+    if (!found) throw new Error(t.charts.length ? `There is no chart ${id} in ${t.name}. Charts: ${t.charts.map(c => c.id).join(', ')}.` : `There is no chart in ${t.name}.`)
+    return found
+  }
+
+  /** Moves or resizes a chart. */
+  placeChart(tabName: string, id: number, at: Partial<ChartAt>) {
+    const c = this.chart(tabName, id)
+    const next = { ...c.at, ...at }
+    this.checkBounds({ r1: next.r, c1: next.c, r2: next.r, c2: next.c })
+    const size = (px: number, least: number) => Math.round(Math.min(4000, Math.max(least, px)))
+    c.at = { r: next.r, c: next.c, dx: Math.max(0, Math.round(next.dx)), dy: Math.max(0, Math.round(next.dy)), w: size(next.w, 120), h: size(next.h, 80) }
+    delete c.anchor
+  }
+
+  removeChart(tabName: string, id: number) {
+    const c = this.chart(tabName, id)
+    const t = this.tab(tabName)
+    t.charts = t.charts.filter(x => x !== c)
+  }
+
+  /** Makes a chart read other cells, given as pairs of an old range and a new one. */
+  setChartRanges(tabName: string, id: number, ranges: Record<string, string>) {
+    const c = this.chart(tabName, id)
+    const own = this.tab(tabName).name
+    const tabs = this.tabs.map(t => t.name)
+    const read = (text: string) => {
+      const ref = readRef(text.includes('!') ? text : `'${own.replaceAll("'", "''")}'!${text}`, tabs)
+      if (!ref) throw new Error(`"${text}" is not a range that a chart can use. Use forms like B2:B20 or Sales!B2:B20.`)
+      return ref
+    }
+    const swaps = Object.entries(ranges).map(([from, to]) => ({ from: writeRef(read(from)), to: read(to) }))
+    const now = c.refs.map(writeRef)
+    for (const { from } of swaps) if (!now.includes(from)) throw new Error(`Chart ${id} does not use ${from}. It uses ${[...new Set(now)].join(', ')}.`)
+    c.refs = c.refs.map((ref, i) => structuredClone(swaps.find(x => x.from === now[i])?.to ?? ref))
+  }
+
+  /** What charts lost along the way, for the list of what changed. */
+  takeChartNotes(): string[] { return this.chartNotes.splice(0) }
+
+  /** When a table gets more rows, so do the ranges that went from its first row of data to its last. */
+  private growCharts(tab: string, old: Rect, r2: number) {
+    for (const t of this.tabs) for (const c of t.charts) for (const ref of c.refs) if (ref.tab === tab) {
+      for (const x of ref.areas) if (x.r1 === old.r1 + 1 && x.r2 === old.r2 && x.c1 >= old.c1 && x.c2 <= old.c2) x.r2 = r2
+    }
+  }
+
+  /** Rows or columns moved: so do the ranges that read this tab, and the charts on it. */
+  private moveCharts(t: Tab, span: (x: Rect) => [number, number], isRow: boolean, cell: <X extends Corner>(x: X) => X) {
+    for (const c of t.charts) {
+      c.at = cell(c.at)
+      if (c.anchor) c.anchor = { ...c.anchor, from: cell(c.anchor.from), to: cell(c.anchor.to) }
+    }
+    this.followCharts(ref => {
+      if (ref.tab !== t.name) return ref
+      const areas = ref.areas.flatMap(x => { const [a, b] = span(x); return b < a ? [] : [isRow ? { ...x, r1: a, r2: b } : { ...x, c1: a, c2: b }] })
+      return areas.length ? { ...ref, areas } : null
+    })
+  }
+
+  /** Gives every range its new place, and takes out of the charts what read cells that are gone. */
+  private followCharts(move: (ref: ChartRef) => ChartRef | null) {
+    for (const t of this.tabs) t.charts = t.charts.flatMap(c => {
+      const next = c.refs.map(move)
+      const dead = new Set(next.flatMap((x, i) => (x ? [] : [i])))
+      if (!dead.size) { c.refs = next as ChartRef[]; return [c] }
+      const name = chartName(c)
+      const left = dropRefs(c.xml, next.map((x, i) => x ?? c.refs[i]), dead)
+      if (!left) { this.chartNotes.push(`Removed the chart "${name}" from ${t.name}, because its data was deleted`); return [] }
+      if (left.lost) this.chartNotes.push(`Removed ${left.lost} series from the chart "${name}" in ${t.name}, because the data was deleted`)
+      return [{ ...c, xml: left.xml, refs: left.refs }]
+    })
   }
 
   /** The cells of a chart range as levels of points. Points that a filter hides are left out. */

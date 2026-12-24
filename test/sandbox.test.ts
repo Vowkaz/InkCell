@@ -2,7 +2,9 @@ import { expect, it } from 'vitest'
 import type { Raw } from '../shared/types.ts'
 import { describe as describeBook } from '../server/context.ts'
 import { runScript } from '../server/sandbox.ts'
+import { importXlsx } from '../server/files.ts'
 import { Workbook } from '../server/workbook.ts'
+import { fileWith } from './chart-files.ts'
 
 const book = (cells: Raw[][]) => { const w = new Workbook(Workbook.empty()); w.setCells('Sheet1', 'A1', cells); return w }
 const run = (cells: Raw[][], script: string, signal = new AbortController().signal) => runScript({ snapshot: book(cells).snapshot(), script }, signal)
@@ -100,4 +102,11 @@ it('gives scripts what was read from the PDFs', async () => {
   const out = await runScript({ snapshot: Workbook.empty(), documents: [doc], script: 'sheet("Sheet1").set("A1", documents[0].items[0].values[0].value)' }, new AbortController().signal)
   expect(out.error).toBeNull(); expect(out.snapshot.tabs[0].cells[0][0]).toBe(1.5)
   expect((await run([['x']], 'log(documents.length)')).report).toContain('<log>\n0\n</log>')
+})
+
+it('tells when a chart goes with its data', async () => {
+  const { snapshot } = await importXlsx(await fileWith())
+  const out = await runScript({ snapshot, script: "sheet('Data').deleteColumns('B', 2)" }, new AbortController().signal)
+  expect(out.snapshot.tabs[0].charts).toBeUndefined()
+  expect(out.summary).toEqual(['Deleted 2 columns in Data', 'Removed the chart "Sales" from Data, because its data was deleted'])
 })

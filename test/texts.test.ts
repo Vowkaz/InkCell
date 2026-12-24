@@ -24,6 +24,7 @@ const messages = [
   'Pivot charts in "Data" that became normal charts, because pivot tables are not kept: 2.', 'Charts in "Data" taken out of a group of shapes: 1.',
   'Charts in "Data" that keep their last values, because their data comes from another file or a name that moves: 1.', 'Charts in "Data" that could not be read and were left out: 1.',
   'Charts in "Data" over the limit, which were left out: 1.', 'The chart "Sales" in "Data" now also shows rows or columns that were hidden.',
+  'Removed the chart "Sales" from Data, because its data was deleted', 'Removed 1 series from the chart "Sales" in Data, because the data was deleted',
 ]
 it('translates every message of the server', () => {
   for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {

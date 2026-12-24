@@ -156,7 +156,7 @@ const error = await execute(job.script)
 const changes = wb.takeChanges()
 const recalculated = wb.recalculated(changes)
 const snapshot = wb.snapshot()
-const summary = summarise(changes, recalculated.changes)
+const summary = [...summarise(changes, recalculated.changes), ...wb.takeChartNotes()]
 const errors = wb.errors()
 const shown = changes.slice(0, 12).map(x => `${x.tab}!${rectName(x)}\n${table(wb, x.tab, { ...x, c2: Math.min(x.c2, x.c1 + 29) }, 10, 3)}`)
 const report = [
