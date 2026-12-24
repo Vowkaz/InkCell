@@ -1,7 +1,8 @@
 import { DetailedCellError, HyperFormula, type RawCellContent, type SimpleCellAddress, type SimpleCellRange } from 'hyperformula'
 import { cellName, colName, parseRange } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { CellView, Change, Chart, ChartAt, ChartRef, Corner, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
+import type { CellView, Change, Chart, ChartAt, ChartRef, ChartView, Corner, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
+import { readLook, readPalette } from './chart-look.ts'
 import { chartName, dropRefs, LAST_COL, LAST_ROW, readRef, writeRef } from './chart-xml.ts'
 
 export const MAX_ROWS = 200_000
@@ -80,6 +81,8 @@ export class Workbook {
   private theme?: string
   private nextChart = 1
   private chartNotes: string[] = []
+  /** The hidden rows of each tab, while many charts are read at once. */
+  private hiddenNow?: Map<string, [number, number][]>
   /** Values when tracking started, by tab id, kept in current coordinates. */
   private before = new Map<number, Raw[][]>()
 
@@ -133,7 +136,7 @@ export class Workbook {
   }
 
   tabInfo(): TabInfo[] {
-    return this.tabs.map(t => ({ name: t.name, ...this.size(t), widths: { ...t.widths }, ...(Object.keys(t.heights).length && { heights: { ...t.heights } }), ...(t.tables.length && { tables: structuredClone(t.tables) }) }))
+    return this.tabs.map(t => ({ name: t.name, ...this.size(t), widths: { ...t.widths }, ...(Object.keys(t.heights).length && { heights: { ...t.heights } }), ...(t.tables.length && { tables: structuredClone(t.tables) }), ...(t.charts.length && { charts: t.charts.length }) }))
   }
 
   /** Ranges changed since the last call, in current coordinates. */
@@ -500,6 +503,8 @@ export class Workbook {
 
   /** Rows the filters leave out now, as first and last of each run. */
   hiddenRows(tabName: string): [number, number][] {
+    const known = this.hiddenNow?.get(tabName)
+    if (known) return known
     const t = this.tab(tabName)
     const rows = new Set<number>()
     for (const table of t.tables) {
@@ -512,6 +517,7 @@ export class Workbook {
       if (last?.[1] === r - 1) last[1] = r
       else out.push([r, r])
     }
+    this.hiddenNow?.set(tabName, out)
     return out
   }
 
@@ -690,6 +696,14 @@ export class Workbook {
 
   /** The charts of a tab. */
   chartsIn(tabName: string): Chart[] { return this.tab(tabName).charts }
+
+  /** What the screen needs to draw the charts of a tab. */
+  chartViews(tabName: string): ChartView[] {
+    const { charts } = this.tab(tabName)
+    const palette = readPalette(this.theme)
+    this.hiddenNow = new Map()
+    try { return charts.map(c => readLook(c, (ref, vertical, every) => this.chartCells(ref, vertical, every), palette)) } finally { this.hiddenNow = undefined }
+  }
 
   chart(tabName: string, id: number): Chart {
     const t = this.tab(tabName)

@@ -35,7 +35,7 @@ export function make(like: Element, name: string, attributes: Record<string, str
 export const relAttributes = (e: Element) => Array.from(e.attributes).filter(a => a.namespaceURI === REL || /\/officeDocument\/relationships$/.test(a.namespaceURI ?? ''))
 
 /** Every place of a chart with a range of cells, including those in extensions. */
-const places = (doc: Document) => all(doc, 'f', 'sqref').filter(e => e.textContent!.trim())
+export const places = (doc: Document) => all(doc, 'f', 'sqref').filter(e => e.textContent!.trim())
 
 /** Splits at a character that is not inside a quoted tab name. */
 function split(text: string, by: string): string[] {
@@ -189,7 +189,7 @@ export function tidy(doc: Document) {
 }
 
 /** Cells of a range as levels of points. Only categories have more than one level, the outermost first. */
-export type ReadCells = (ref: ChartRef, vertical: boolean) => CellView[][]
+export type ReadCells = (ref: ChartRef, vertical: boolean, hiddenToo: boolean) => CellView[][]
 
 const many = (ref: ChartRef) => ref.areas.length > 1 || ref.areas.some(x => x.r2 > x.r1 && x.c2 > x.c1)
 const upright = ({ areas: [x] }: ChartRef) => x.r2 > x.r1 || x.c1 === x.c2
@@ -209,11 +209,12 @@ export function directions(doc: Document, refs: ChartRef[]): boolean[] {
 export function putRefs(xml: string, refs: ChartRef[], read: ReadCells): string {
   const doc = parseXml(xml)
   const ways = directions(doc, refs)
+  const every = !leavesHiddenOut(doc)
   places(doc).forEach((f, i) => {
     f.textContent = writeRef(refs[i])
     const owner = f.parentNode as Element
     const kind = owner.localName!
-    const levels = () => read(refs[i], ways[i])
+    const levels = () => read(refs[i], ways[i], every)
     if (kind === 'txData') { const v = down(owner, 'v'); if (v) v.textContent = levels().flat().map(c => display(c)).join(' '); return }
     const [cacheName, numeric] = ({ numRef: ['numCache', true], strRef: ['strCache', false], multiLvlStrRef: ['multiLvlStrCache', false], datalabelsRange: ['dlblRangeCache', false], numDim: ['lvl', true], strDim: ['lvl', false] } as Record<string, [string, boolean]>)[kind] ?? []
     if (!cacheName) return
@@ -240,7 +241,8 @@ export function putRefs(xml: string, refs: ChartRef[], read: ReadCells): string 
 }
 
 /** False when a chart also shows the rows and columns that are hidden. */
-export const onlyVisible = (xml: string) => { const e = all(parseXml(xml), 'plotVisOnly')[0]; return !e || !/^(0|false)$/.test(e.getAttribute('val') ?? '1') }
+export const leavesHiddenOut = (doc: Document) => { const e = all(doc, 'plotVisOnly')[0]; return !e || !/^(0|false)$/.test(e.getAttribute('val') ?? '1') }
+export const onlyVisible = (xml: string) => leavesHiddenOut(parseXml(xml))
 
 /** The title of a chart, or else the name the file gives it. */
 export function chartName({ xml, frame, id }: Chart): string {

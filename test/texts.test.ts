@@ -25,6 +25,7 @@ const messages = [
   'Charts in "Data" that keep their last values, because their data comes from another file or a name that moves: 1.', 'Charts in "Data" that could not be read and were left out: 1.',
   'Charts in "Data" over the limit, which were left out: 1.', 'The chart "Sales" in "Data" now also shows rows or columns that were hidden.',
   'Removed the chart "Sales" from Data, because its data was deleted', 'Removed 1 series from the chart "Sales" in Data, because the data was deleted',
+  'Moved the chart "Sales" in Data', 'Resized the chart "Sales" in Data', 'Deleted the chart "Sales" from Data', 'There is no chart in Data.', 'There is no chart 7 in Data. Charts: 1, 2.',
 ]
 it('translates every message of the server', () => {
   for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {

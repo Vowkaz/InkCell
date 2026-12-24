@@ -1,6 +1,7 @@
 import { cellName, colName, rectName } from '../shared/a1.ts'
-import type { BookState, Doc, Filter, Finding, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
+import type { BookState, ChartAt, Doc, Filter, Finding, Message, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
 import { perform } from './agent.ts'
+import { chartName } from './chart-xml.ts'
 import { type Pdf, readPdfs } from './documents.ts'
 import type { Store } from './store.ts'
 import { Workbook } from './workbook.ts'
@@ -131,6 +132,18 @@ export class Books {
 
   filter(id: number, tab: string, r: number, c: number, filter: Filter | null) {
     this.manual(id, `${filter ? 'Filtered' : 'Removed the filter from'} column ${colName(c)} in ${tab}`, wb => wb.setFilter(tab, c, filter, r), true)
+  }
+
+  charts(id: number, tab: string) { const o = this.get(id); return { version: o.version, charts: o.wb.chartViews(tab) } }
+
+  placeChart(id: number, tab: string, chart: number, at: ChartAt) {
+    const c = this.get(id).wb.chart(tab, chart)
+    this.manual(id, `${at.w === c.at.w && at.h === c.at.h ? 'Moved' : 'Resized'} the chart "${chartName(c)}" in ${tab}`, wb => wb.placeChart(tab, chart, at), true)
+  }
+
+  removeChart(id: number, tab: string, chart: number) {
+    const name = chartName(this.get(id).wb.chart(tab, chart))
+    this.manual(id, `Deleted the chart "${name}" from ${tab}`, wb => wb.removeChart(tab, chart), true)
   }
 
   /** Columns or rows dragged by their border, first and last included. */

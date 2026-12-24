@@ -205,7 +205,7 @@ export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
     }))
     for (const [a, b] of wb.hiddenRows(t.name)) for (let r = a; r <= b; r++) ws.getRow(r + 1).hidden = true
   }
-  const out = await writeCharts(Buffer.from(await file.xlsx.writeBuffer()), snap, (ref, vertical) => wb.chartCells(ref, vertical))
+  const out = await writeCharts(Buffer.from(await file.xlsx.writeBuffer()), snap, (ref, vertical, every) => wb.chartCells(ref, vertical, every))
   wb.destroy()
   return out
 }

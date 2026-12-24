@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { BookState } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { claudeEnv, explain } from '../server/claude.ts'
+import { importXlsx } from '../server/files.ts'
+import { fileWith } from './chart-files.ts'
 
 let dir: string, ctx: Awaited<ReturnType<typeof buildApp>>, id: number
 const log = () => readFileSync(join(dir, 'log'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
@@ -340,4 +342,30 @@ it('refuses PDFs while busy, with a bad selection or for a missing workbook', as
   const send = async (to: number) => (await fetch(`http://127.0.0.1:${port}/api/books/${to}/pdfs`, { method: 'POST', body: form })).status
   expect(await send(id)).toBe(409); expect(await send(999)).toBe(404)
   const done = ctx.books.settled(id); await post(`/api/books/${id}/cancel`, {}); await done
+})
+
+it('shows, moves, resizes and deletes a chart by hand, and undoes it', async () => {
+  const { snapshot } = await importXlsx(await fileWith())
+  const book = ctx.books.create('Charts', snapshot, 'Opened x.xlsx')
+  const charts = async () => (await ctx.app.inject({ url: `/api/books/${book}/charts?tab=Data` })).json()
+  const change = (path: string, payload: object) => post(`/api/books/${book}/${path}`, { tab: 'Data', chart: 1, ...payload })
+  const labels = () => ctx.books.state(book).revisions.map(r => r.label)
+  const first = await charts()
+  expect(first.version).toBe(ctx.books.state(book).version); expect(first.charts[0]).toMatchObject({ id: 1, drawn: true, title: 'Sales' })
+  expect(ctx.books.state(book).tabs[0].charts).toBe(1); expect(JSON.stringify(ctx.books.state(book))).not.toContain('chartSpace')
+  const at = { ...first.charts[0].at, r: 9 }
+  expect((await change('chart', { at })).statusCode).toBe(204); expect((await charts()).charts[0].at).toEqual(at)
+  await change('chart', { at: { ...at, w: 500 } }); expect((await charts()).charts[0].at.w).toBe(500)
+  await change('chart/delete', {}); expect((await charts()).charts).toEqual([])
+  expect(labels()).toEqual(['Opened x.xlsx', 'Moved the chart "Sales" in Data', 'Resized the chart "Sales" in Data', 'Deleted the chart "Sales" from Data'])
+  expect((await change('chart', { at })).statusCode).toBe(400)
+  expect((await change('chart', { at: { ...at, w: -1 } })).statusCode).toBe(400)
+  await post(`/api/books/${book}/revert`, { revision: ctx.books.state(book).revisions.at(-1)!.id })
+  expect((await charts()).charts[0].at.w).toBe(500)
+  expect((await ctx.app.inject({ url: `/api/books/${book}/charts?tab=Nope` })).statusCode).toBe(404)
+  // While Claude works, nothing else changes the workbook.
+  replies(js('sheet("Data").set("A9", 1)'), 'OK')
+  await post(`/api/books/${book}/messages`, { text: 'do it' })
+  expect((await change('chart/delete', {})).statusCode).toBe(409)
+  await ctx.books.settled(book)
 })

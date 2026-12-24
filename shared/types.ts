@@ -40,6 +40,33 @@ export interface Chart {
 }
 export interface Corner { r: number; c: number; dx: number; dy: number }
 
+/** Series drawn the same way. */
+export interface ChartGroup { kind: 'bar' | 'line' | 'area' | 'pie' | 'doughnut' | 'scatter'; series: number[]; horizontal?: true; stack?: 'stacked' | 'percent'
+  /** Its values go by the axis on the right. */
+  second?: true
+  /** The space between groups of bars and how much bars cover each other, in percent of a bar. */
+  gap?: number; overlap?: number; hole?: number }
+export interface ChartSeries { name: string
+  /** `none` is a series made invisible on purpose, such as the base of floating bars. */
+  color: string
+  values: (number | null)[]; x?: (number | null)[]; noLine?: true; markers?: true; smooth?: true; labels?: 'value' | 'percent'; numFmt?: string
+  /** The colour of each point, where it has its own. */
+  colors?: (string | null)[] }
+export interface ChartAxis { title?: string; min?: number; max?: number; numFmt?: string; grid?: true; hidden?: true; reversed?: true }
+/** What the screen gets of a chart. Without `drawn`, the app keeps the chart but cannot show it. */
+export interface ChartView {
+  id: number; at: ChartAt; name: string; ranges: string[]
+  /** The kind of chart as the file calls it, such as `bar`, `bar+line` or `waterfall`. */
+  type: string
+  drawn: boolean
+  /** It has details that only show in Excel. */
+  simplified?: true
+  /** How many points there are, when only some of them are here. */
+  sampled?: number
+  title?: string; legend?: 'l' | 'r' | 't' | 'b'; blanks?: 'gap' | 'zero' | 'span'
+  categories?: CellView[]; groups?: ChartGroup[]; series?: ChartSeries[]; x?: ChartAxis; y?: ChartAxis; y2?: ChartAxis
+}
+
 export interface TabInfo {
   name: string; rows: number; cols: number; widths: Record<number, number>
   /** Only the rows that are not of the standard height, in pixels. */
@@ -48,6 +75,8 @@ export interface TabInfo {
   tables?: Table[]
   /** Rows left out by the filters, as first and last of each run. */
   hidden?: [number, number][]
+  /** How many charts it has. */
+  charts?: number
 }
 
 /** One of the different values of a column, and a cell to show it from. */

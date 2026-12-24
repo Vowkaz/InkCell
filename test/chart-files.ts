@@ -23,7 +23,7 @@ export const frame = (id: string, p = 'xdr:') => `<${p}graphicFrame macro=""><${
 export const two = (content: string, p = 'xdr:') => `<${p}twoCellAnchor editAs="oneCell"><${p}from><${p}col>4</${p}col><${p}colOff>95250</${p}colOff><${p}row>1</${p}row><${p}rowOff>0</${p}rowOff></${p}from><${p}to><${p}col>10</${p}col><${p}colOff>0</${p}colOff><${p}row>16</${p}row><${p}rowOff>95250</${p}rowOff></${p}to>${content}<${p}clientData/></${p}twoCellAnchor>`
 
 export interface Made {
-  rows?: (string | number | null | object)[][]
+  rows?: (string | number | boolean | null | object)[][]
   tab?: string
   charts?: string[]
   /** The anchors of the drawing. By default, one for each chart. */

@@ -197,6 +197,17 @@ export async function buildApp(dataDir: string, allowed: string[] = []): Promise
     const b = z.object({ tab: z.string(), axis: z.enum(['rows', 'columns']), from: n, to: n, px: z.number().positive() }).refine(x => x.to >= x.from).parse(body)
     books.resize(id, b.tab, b.axis, b.from, b.to, b.px)
   })
+  const ChartId = z.object({ tab: z.string(), chart: z.number().int() })
+  change('chart', (id, body) => {
+    const px = z.number().min(0).max(4000)
+    const b = ChartId.extend({ at: z.object({ r: n, c: n, dx: px, dy: px, w: px, h: px }) }).parse(body)
+    books.placeChart(id, b.tab, b.chart, b.at)
+  })
+  change('chart/delete', (id, body) => { const b = ChartId.parse(body); books.removeChart(id, b.tab, b.chart) })
+  app.get('/api/books/:id/charts', async req => {
+    const { tab } = z.object({ tab: z.string() }).parse(req.query)
+    try { return books.charts(Id.parse(req.params).id, tab) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
+  })
   app.get('/api/books/:id/values', async req => {
     const q = Column.extend({ q: z.string().max(200).default('') }).parse(req.query)
     try { return books.values(Id.parse(req.params).id, q.tab, q.r, q.c, q.q) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
