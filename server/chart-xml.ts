@@ -6,6 +6,7 @@ import type { CellView, Chart, ChartRef, Rect } from '../shared/types.ts'
 /** The size of a sheet in Excel, which is what a whole column or row reaches. */
 export const LAST_ROW = 1_048_575
 export const LAST_COL = 16_383
+export const MAX_CHARTS = 200
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 
 export function parseXml(xml: string): Document {

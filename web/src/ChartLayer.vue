@@ -7,6 +7,8 @@ import { t } from './lang.ts'
 
 const props = defineProps<{
   book: number; tab: string; version: number; charts: ChartView[]
+  /** The charts that the last request changed. */
+  changed: number[]
   /** Turns a cell into pixels of the sheet and back. */
   place: (at: ChartAt) => { x: number; y: number }
   find: (x: number, y: number) => Pick<ChartAt, 'r' | 'c' | 'dx' | 'dy'>
@@ -90,7 +92,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', away, true))
 </script>
 
 <template>
-  <figure v-for="b in boxes" :key="b.view.id" class="chart" :class="{ on: chosen === b.view.id, moving: moved?.id === b.view.id && !moved.saving }" tabindex="0" :aria-label="t.chart.label(kind(b.view.type), b.view.name, plain(b.view.ranges).join(', '))" :style="{ transform: `translate(${b.x}px, ${b.y}px)`, width: `${b.w}px`, height: `${b.h}px` }"
+  <figure v-for="b in boxes" :key="b.view.id" class="chart" :class="{ on: chosen === b.view.id, changed: changed.includes(b.view.id), moving: moved?.id === b.view.id && !moved.saving }" tabindex="0" :aria-label="t.chart.label(kind(b.view.type), b.view.name, plain(b.view.ranges).join(', '))" :style="{ transform: `translate(${b.x}px, ${b.y}px)`, width: `${b.w}px`, height: `${b.h}px` }"
     @focus="chosen = b.view.id" @keydown="key($event, b.view.id)" @pointerdown.stop="down($event, b.view.id)" @pointermove="drag" @pointerup="drop" @pointercancel="cancel">
     <ChartFigure v-if="b.view.drawn" :view="b.view" :w="b.w - 2" :h="b.h - 2" :quiet="moved?.id === b.view.id" />
     <div v-else class="undrawn"><b>{{ b.view.name }}</b><span>{{ kind(b.view.type) }}</span><span>{{ plain(b.view.ranges).slice(0, 6).join(', ') }}</span><span>{{ t.chart.undrawn }}</span></div>

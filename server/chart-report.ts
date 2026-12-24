@@ -7,11 +7,12 @@ import type { Workbook } from './workbook.ts'
 const COL = 110, ROW = 28
 const short = (text: string) => text.replaceAll('$', '')
 
+/** The type as scripts write it, or as the file calls it when scripts cannot make it. */
 export const kindOf = (chart: Chart): string => {
   const doc = parseXml(chart.xml)
   const groups = kids(all(doc, 'plotArea')[0] ?? doc.documentElement!).filter(e => /Chart$/.test(e.localName!))
   if (!groups.length) return all(doc, 'series')[0]?.getAttribute('layoutId') ?? 'chart'
-  return [...new Set(groups.map(g => { const name = g.localName!.replace(/Chart$/, ''); return name === 'bar' && down(g, 'barDir')?.getAttribute('val') !== 'bar' ? 'column' : name }))].join('+')
+  return [...new Set(groups.map(g => { const name = g.localName!.replace(/Chart$/, ''); return name === 'bar' ? (down(g, 'barDir')?.getAttribute('val') === 'bar' ? 'bars' : 'columns') : name === 'line' ? 'lines' : name }))].join('+')
 }
 
 /** The cells under a chart. */
@@ -37,7 +38,7 @@ export function parts(chart: Chart): { series: { name?: string; categories?: str
 export const listCharts = (wb: Workbook, tab: string) => wb.chartsIn(tab).map(c => ({ id: c.id, type: kindOf(c), title: chartName(c), covers: rectName(covered(wb, tab, c)), ...parts(c) }))
 
 /** What a chart shows after the script, and what looks wrong with it. */
-export function report(wb: Workbook, tab: string, chart: Chart, others = true): string {
+export function report(wb: Workbook, tab: string, chart: Chart): string {
   const doc = parseXml(chart.xml)
   const list = places(doc), ways = directions(doc, chart.refs), every = !leavesHiddenOut(doc)
   const area = covered(wb, tab, chart)
@@ -61,7 +62,15 @@ export function report(wb: Workbook, tab: string, chart: Chart, others = true): 
     if (blanks && blanks < values.length) wrong.push(`"${title}" has empty points: ${blanks}.`)
     if (cat >= 0) { const count = Math.max(0, ...read(cat).map(l => l.length)); if (count !== values.length) wrong.push(`"${title}" has ${values.length} values and ${count} categories.`) }
   }
-  if (others) {
+  const count = all(doc, 'ser').filter(e => !above(e, 'ext')).length
+  if (count > 1 && !all(doc, 'legend').length) wrong.push('It has several series and no legend.')
+  if (count > 8) wrong.push(`It has ${count} series, too many to tell apart.`)
+  if (/^(pie|doughnut)$/.test(kindOf(chart))) {
+    const at = list.findIndex(f => above(f, 'val') && !above(f, 'ext')), values = at < 0 ? [] : read(at).flat()
+    if (values.length > 8) wrong.push(`It has ${values.length} slices, too many to tell apart.`)
+    if (values.some(c => typeof c.v === 'number' && c.v < 0)) wrong.push('It has negative values, which a pie cannot show.')
+  }
+  {
     const size = wb.tabInfo().find(t => t.name === tab)!
     const inside = { ...area, r2: Math.min(area.r2, size.rows - 1), c2: Math.min(area.c2, size.cols - 1) }
     const filled = inside.r2 < inside.r1 || inside.c2 < inside.c1 ? 0 : wb.view(tab, inside).flat().filter(c => c.v !== null).length

@@ -369,3 +369,15 @@ it('shows, moves, resizes and deletes a chart by hand, and undoes it', async () 
   expect((await change('chart/delete', {})).statusCode).toBe(409)
   await ctx.books.settled(book)
 })
+
+it('makes a chart by request, marks it, and undoes it', async () => {
+  await ask(js(`const s = sheet("Sheet1"); s.set("A1", [["Month", "Sales"], ["jan", 10], ["feb", 30]])
+    s.chart({ type: "columns", title: "Sales by month", categories: "A2:A3", series: [{ name: "Sheet1!B1", values: "B2:B3" }] })`), 'OK')
+  const charts = async () => (await ctx.app.inject({ url: `/api/books/${id}/charts?tab=Sheet1` })).json().charts
+  expect(last()).toMatchObject({ text: 'Done.', steps: ['Created the chart "Sales by month" in Sheet1', 'Changed A1:B3 in Sheet1'] })
+  expect(state().revisions.at(-1)!.changes[0]).toMatchObject({ tab: 'Sheet1', chart: 1, r1: 1, c1: 3 })
+  expect(log()[1].input).toContain('Sales, values Sheet1!B2:B3: 10, 30')
+  expect((await charts())[0]).toMatchObject({ drawn: true, title: 'Sales by month', series: [{ name: 'Sales', values: [10, 30] }] })
+  await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id })
+  expect(await charts()).toEqual([])
+})

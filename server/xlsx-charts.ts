@@ -1,13 +1,12 @@
 import JSZip from 'jszip'
 import type { Element } from '@xmldom/xmldom'
 import type { Chart, ChartAt, ChartPart, Corner, Snapshot } from '../shared/types.ts'
-import { above, all, cut, down, kids, LAST_COL, LAST_ROW, make, parseXml, putRefs, type ReadCells, readRef, relAttributes, takeIn, toXml } from './chart-xml.ts'
+import { above, all, cut, down, kids, LAST_COL, LAST_ROW, make, MAX_CHARTS, parseXml, putRefs, type ReadCells, readRef, relAttributes, takeIn, toXml } from './chart-xml.ts'
 
 /*
  * exceljs neither reads nor writes charts, and one of the valid ways to write a drawing makes it refuse the file.
  * So charts are taken from the package before it reads, and put in the package after it writes.
  */
-export const MAX_CHARTS = 200
 const MAX_CHART = 2 * 1024 * 1024
 const MAX_ALL = 10 * 1024 * 1024
 const EMU = 9525

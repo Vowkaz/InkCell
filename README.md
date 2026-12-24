@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | IN
 - **Editing by hand:** type, paste, clear, and resize columns and rows.
 - **Tables:** sort and filter from the header. A filter only hides rows; they stay in the file and still count in formulas.
 - **Quick totals:** select cells to see their sum, average, count, minimum and maximum.
-- **Charts:** the charts of an `.xlsx` show on the sheet, follow the data and go back to the exported file as Excel charts. Move, resize or delete them by hand.
+- **Charts:** the charts of an `.xlsx` show on the sheet, follow the data and go back to the exported file as Excel charts. Ask Claude for new ones or for changes, and move, resize or delete them by hand.
 - **PDFs:** turn up to 20 at a time into a new workbook, or into new rows of one you have. When it builds a new workbook, you also get a list of what to check.
 - **Web search:** off until you turn on **Web** for a request. You see the questions and the sources.
 - **Undo:** every change goes into the history, yours or Claude's. It keeps the last 200 versions.

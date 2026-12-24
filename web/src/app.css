@@ -179,6 +179,7 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 
 /* Charts are content, like the cells: no ASCII on them, only on what handles them. */
 .chart { position: absolute; top: 0; left: 0; z-index: 1; margin: 0; border: 1px solid var(--edge); background: var(--sheet); cursor: move; user-select: none; }
+.chart.changed { outline: 4px solid var(--canary); }
 .chart.on { border-color: var(--carbon); outline: 1px solid var(--carbon); touch-action: none; }
 .chart:focus-visible { outline: 2px solid var(--carbon); outline-offset: 0; }
 .chart.moving { opacity: .85; }

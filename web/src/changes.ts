@@ -3,6 +3,7 @@ import type { Change } from '../../shared/types.ts'
 /** Number of distinct cells covered; ranges may overlap. */
 export function countCells(changes: Change[]): number {
   let total = 0
+  changes = changes.filter(c => c.chart === undefined)
   for (const tab of new Set(changes.map(c => c.tab))) {
     const list = changes.filter(c => c.tab === tab)
     const edges = [...new Set(list.flatMap(c => [c.c1, c.c2 + 1]))].sort((a, b) => a - b)

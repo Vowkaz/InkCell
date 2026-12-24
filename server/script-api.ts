@@ -26,7 +26,9 @@ const { sheet, tabs, addTab, calc, find, log, reply, documents } = (() => {
       removeTable: range => call('untable', name, range ?? null),
       filter: (column, values, cell) => call('filter', name, column, values ?? null, cell ?? null),
       charts: () => call('charts', name),
+      chart: options => call('chart', name, options),
       editChart: (id, changes) => call('editChart', name, id, changes),
+      removeChart: id => call('removeChart', name, id),
       format: (range, style) => call('format', name, range, style),
       width: (columns, px) => call('width', name, columns, px),
       height: (rows, px) => call('height', name, typeof rows === 'number' ? String(rows) : rows, px),
@@ -65,7 +67,15 @@ export const API_DOC = `sheet(name) opens a tab:
   s.removeTable(range?)               the tables that the range touches, or all of them, become plain cells again
   s.filter("B", ["Paid", "Late"], cell?)     shows only the table rows with these values in that column, given as s.get returns them, "" for empty; null removes the filter. When several tables have the column, give a cell of the one you mean, such as "B10". Hidden rows keep their data and still count in formulas
   s.charts()                          [{ id, type, title, covers: "F2:L18", series: [{ name, categories, values }], ranges }], where each part is a range such as "Data!B2:B13"
+  s.chart({ type, title, categories, series: [{ name, values }] })         makes a chart on this tab and returns its id
+      type: "columns" | "bars" | "lines" | "area" | "pie" (bars are horizontal; a pie takes one series)
+      categories: range of the labels, such as "A2:A13", without the header
+      series: values is one column or one row of numbers, such as "B2:B13", without the header or totals. name is the cell of the header with its tab, "Data!B1", or plain text
+      optional: stacked: true | "percent"; labels: true | "percent" (pie); legend: "bottom" | "right" | "top" | "left" | false; categoryTitle and valueTitle for the axes; colors: ["#rrggbb", null], one for each series, or for each slice of a pie; at: "F2", width: 560, height: 320 (pixels). Without at, it goes to a free place right of the data
+      ranges of another tab take its name: "Data!B2:B13", "'My data'!B2:B13"
+  s.editChart(id, { title: "Sales" })  changes only what is given, with the same options. series is the whole new list: those with the same values keep their looks. A new type keeps titles, series and colors
   s.editChart(id, { ranges: { "Data!B2:B13": "Data!B2:B14" } })            makes a chart read other cells: each old range, exactly as in s.charts(), and its new one. Charts already follow rows, columns and tabs that move, and tables that grow
+  s.removeChart(id)
   s.format(range, { bold, italic, wrap, color: "#rrggbb", bg: "#rrggbb", align: "left" | "center" | "right", numFmt: Excel code })   null removes a property
   s.width("B:D", pixels)
   s.height("2:5", pixels)              the standard is 28; wrapped text shows more lines only in a taller row, about 20 per line plus 8

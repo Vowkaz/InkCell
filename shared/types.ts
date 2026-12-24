@@ -13,7 +13,8 @@ export interface Style {
 
 /** Zero-based, inclusive. */
 export interface Rect { r1: number; c1: number; r2: number; c2: number }
-export interface Change extends Rect { tab: string }
+/** With `chart`, what changed is that chart, and the cells are those under it. */
+export interface Change extends Rect { tab: string; chart?: number }
 
 /** Values are the text shown in `en-US`, and an empty cell is "". With `keep`, only these show; without it, only these are hidden. */
 export interface Filter { keep: boolean; values: string[] }

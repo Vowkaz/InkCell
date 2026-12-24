@@ -162,7 +162,8 @@ watch(sel, x => emit('select', x), { immediate: true })
 watch(() => props.locked, on => { if (on) { editing.value = null; menu.value = null } })
 
 const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
-const here = computed(() => props.changes.filter(x => x.tab === props.tab.name))
+const here = computed(() => props.changes.filter(x => x.tab === props.tab.name && x.chart === undefined))
+const newCharts = computed(() => props.changes.flatMap(x => (x.tab === props.tab.name && x.chart !== undefined ? [x.chart] : [])))
 const changed = (r: number, c: number) => here.value.some(x => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2)
 const inside = (r: number, c: number) => { const x = sel.value; return r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2 }
 const single = computed(() => sel.value.r1 === sel.value.r2 && sel.value.c1 === sel.value.c2)
@@ -376,7 +377,20 @@ onMounted(() => {
 })
 onUnmounted(() => { sizes.disconnect(); removeEventListener('pointerup', up); removeEventListener('pointermove', resize); removeEventListener('pointerup', drop); removeEventListener('pointercancel', letGo); document.removeEventListener('paste', paste); small.removeEventListener('change', onSmall) })
 
-async function show(x: Rect) { await nextTick(); pick(step(x.r1, 0), x.c1); reveal(focus.r, focus.c) }
+/** The chart to bring into view, which may still be on its way from the server. */
+let wanted: number | undefined
+async function reach() {
+  if (wanted === undefined || !charts.value.length) return
+  const c = charts.value.find(v => v.id === wanted)
+  wanted = undefined
+  // The sheet first grows to have room for the chart.
+  await nextTick()
+  if (!c || !scroller.value) return
+  const { x, y } = chartPlace(c.at)
+  scroller.value.scrollTo({ left: x - edge.value - 24, top: y - ROW - 24 })
+}
+watch(charts, reach)
+async function show(x: Change) { await nextTick(); if (x.chart !== undefined) { wanted = x.chart; return reach() } pick(step(x.r1, 0), x.c1); reveal(focus.r, focus.c) }
 defineExpose({ show })
 </script>
 
@@ -400,7 +414,7 @@ defineExpose({ show })
           <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template><button v-if="isHead(r, c)" type="button" class="thmenu" tabindex="-1" :data-menu="cellName(r, c)" :class="{ on: filteredBy(r, c) }" :aria-label="t.columnMenu(shown(r, c) || colName(c), filteredBy(r, c))" aria-haspopup="dialog" @pointerdown.stop @dblclick.stop @click="openMenu(r, c, $event.currentTarget as Element)">v</button></div>
         </template>
       </div>
-      <ChartLayer v-if="charts.length" :book="book" :tab="tab.name" :version="version" :charts="charts" :place="chartPlace" :find="chartFind" :seen="view" :busy="busy" @error="emit('error', $event)" @leave="scroller?.focus()" />
+      <ChartLayer v-if="charts.length" :book="book" :tab="tab.name" :version="version" :charts="charts" :changed="newCharts" :place="chartPlace" :find="chartFind" :seen="view" :busy="busy" @error="emit('error', $event)" @leave="scroller?.focus()" />
     </div>
   </div>
   <TableMenu v-if="menu && menuTable" :book="book" :tab="tab.name" :row="menu.r" :column="menu.c" :title="shown(menu.r, menu.c) || colName(menu.c)" :filter="menuTable.filters[menu.c]" :at="menu.at" @close="closeMenu" @error="emit('error', $event)" />

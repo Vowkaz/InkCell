@@ -36,8 +36,8 @@ A interface inteira usa a monoespaçada (`font-mono`). Só o conteúdo das célu
 ## Gráficos
 
 - Um gráfico é conteúdo, como as células: usa a Archivo e não leva enfeites de terminal. Só o que mexe nele tem cara de interface, como `[x]` e a alça do canto.
-- As cores são as do arquivo. No tema escuro, `darkMark` clareia na tela só o que sumiria no fundo. Textos usam `ink` e `ink-soft`, nunca a cor da série.
-- Linhas da grade em `rule`, eixo em `edge`, borda em `edge`. Selecionado, a borda fica `carbon`.
+- Um gráfico criado no app usa `chart-1` a `chart-8`, nessa ordem, que o daltonismo não confunde entre vizinhas. `shared/chart-colors.ts` repete os valores, porque eles também vão para o arquivo. Um gráfico importado fica com as cores do arquivo. No tema escuro, `darkMark` clareia na tela só o que sumiria no fundo. Textos usam `ink` e `ink-soft`, nunca a cor da série.
+- Linhas da grade em `rule`, eixo em `edge`, borda em `edge`. Selecionado, a borda fica `carbon`; mudado pelo último pedido, ganha um contorno `canary`.
 - Gráfico que o app não desenha vira uma caixa que diz o tipo, os intervalos e que ele continua no arquivo. Nada some sem explicação.
 - A dica sob o mouse repete o que está nas células; ela nunca é o único lugar de um número.
 

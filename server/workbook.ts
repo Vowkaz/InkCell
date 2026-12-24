@@ -3,7 +3,8 @@ import { cellName, colName, parseRange } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
 import type { CellView, Change, Chart, ChartAt, ChartRef, ChartView, Corner, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
 import { readLook, readPalette } from './chart-look.ts'
-import { chartName, dropRefs, LAST_COL, LAST_ROW, readRef, writeRef } from './chart-xml.ts'
+import { type Cells, type ChartEdit, createChart, editChart, type NewChart } from './chart-write.ts'
+import { chartName, dropRefs, LAST_COL, LAST_ROW, MAX_CHARTS, readRef, writeRef } from './chart-xml.ts'
 
 export const MAX_ROWS = 200_000
 export const MAX_COLS = 1_000
@@ -731,17 +732,62 @@ export class Workbook {
   /** Makes a chart read other cells, given as pairs of an old range and a new one. */
   setChartRanges(tabName: string, id: number, ranges: Record<string, string>) {
     const c = this.chart(tabName, id)
-    const own = this.tab(tabName).name
-    const tabs = this.tabs.map(t => t.name)
-    const read = (text: string) => {
-      const ref = readRef(text.includes('!') ? text : `'${own.replaceAll("'", "''")}'!${text}`, tabs)
-      if (!ref) throw new Error(`"${text}" is not a range that a chart can use. Use forms like B2:B20 or Sales!B2:B20.`)
-      return ref
-    }
+    const read = (text: string) => this.chartRef(tabName, text)
     const swaps = Object.entries(ranges).map(([from, to]) => ({ from: writeRef(read(from)), to: read(to) }))
     const now = c.refs.map(writeRef)
     for (const { from } of swaps) if (!now.includes(from)) throw new Error(`Chart ${id} does not use ${from}. It uses ${[...new Set(now)].join(', ')}.`)
     c.refs = c.refs.map((ref, i) => structuredClone(swaps.find(x => x.from === now[i])?.to ?? ref))
+  }
+
+  private chartRef(tabName: string, text: string): ChartRef {
+    const ref = readRef(text.includes('!') ? text : `'${this.tab(tabName).name.replaceAll("'", "''")}'!${text}`, this.tabs.map(t => t.name))
+    if (!ref) throw new Error(`"${text}" is not a range that a chart can use. Use forms like B2:B20 or Sales!B2:B20.`)
+    return ref
+  }
+  private chartWorld(tabName: string): Cells {
+    const cells = (ref: ChartRef) => this.chartCells(ref, true, true).flat()
+    return { ref: text => this.chartRef(tabName, text), points: ref => cells(ref).length, numeric: ref => typeof cells(ref).find(c => c.v !== null)?.v === 'number' }
+  }
+
+  /** Makes a chart and answers with its id. Without a place, it goes to the right of the data. */
+  addChart(tabName: string, o: NewChart): number {
+    const t = this.tab(tabName)
+    if (this.tabs.reduce((n, x) => n + x.charts.length, 0) >= MAX_CHARTS) throw new Error(`A workbook can have ${MAX_CHARTS} charts.`)
+    const { xml, refs } = createChart(o, this.chartWorld(tabName))
+    const [w, h] = [Math.round(o.width ?? 560), Math.round(o.height ?? 320)]
+    const x = o.at ? this.range(tabName, o.at) : undefined
+    const id = this.nextChart++
+    t.charts.push({ id, at: { ...(x ? { r: x.r1, c: x.c1 } : this.freePlace(t, w, h)), dx: 0, dy: 0, w, h }, refs, xml })
+    return id
+  }
+
+  /** Changes only what is given. Answers with what the chart had and its new type cannot show. */
+  editChart(tabName: string, id: number, { ranges, at, width, height, ...o }: ChartEdit): string[] {
+    const c = this.chart(tabName, id)
+    if (ranges) this.setChartRanges(tabName, id, ranges)
+    let lost: string[] = []
+    if (Object.keys(o).length) {
+      const next = editChart(c.xml, c.refs, o, this.chartWorld(tabName))
+      ;({ lost } = next)
+      c.xml = next.xml
+      c.refs = next.refs
+    }
+    if (at || width || height) {
+      const x = at ? this.range(tabName, at) : undefined
+      this.placeChart(tabName, id, { ...(x && { r: x.r1, c: x.c1, dx: 0, dy: 0 }), ...(width && { w: width }), ...(height && { h: height }) })
+    }
+    return lost
+  }
+
+  /** Right of the data, below the charts that are already there. Rows and columns count as the narrower of here and Excel, so charts do not meet there either. */
+  private freePlace(t: Tab, w: number, h: number): Pick<Corner, 'r' | 'c'> {
+    const { rows, cols } = this.size(t)
+    const [wide, tall] = [Math.ceil(w / 64), Math.ceil(h / 20)]
+    const beside = cols + 1 + wide <= MAX_COLS
+    const at = beside ? { r: 1, c: cols + 1 } : { r: rows + 1, c: 0 }
+    const taken = t.charts.map(({ at: a }) => ({ r1: a.r, c1: a.c, r2: a.r + Math.ceil((a.dy + a.h) / 20), c2: a.c + Math.ceil((a.dx + a.w) / 64) })).sort((a, b) => a.r1 - b.r1)
+    for (const x of taken) if (x.r1 <= at.r + tall && x.r2 >= at.r && x.c1 <= at.c + wide && x.c2 >= at.c) at.r = x.r2 + 2
+    return at
   }
 
   /** What charts lost along the way, for the list of what changed. */

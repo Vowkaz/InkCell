@@ -10,7 +10,7 @@ import LoginNotice from './LoginNotice.vue'
 import PixelSprite from './PixelSprite.vue'
 
 const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
-const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [Revision]; revert: [number]; goOn: [] }>()
+const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [revision: Revision, chart?: boolean]; revert: [number]; goOn: [] }>()
 
 const text = defineModel<string>('text', { required: true })
 /** PDFs that go with the next request. */
@@ -30,16 +30,16 @@ const withSelection = ref(true)
 const web = ref(false)
 watch(() => props.selection, () => { withSelection.value = true })
 
-interface Turn { key: number; asked?: Message; answer?: Message; revision?: Revision; cells: number }
+interface Turn { key: number; asked?: Message; answer?: Message; revision?: Revision; cells: number; charts: number }
 const turns = computed(() => {
   const byId = new Map(props.state.revisions.map(r => [r.id, r]))
   const out: Turn[] = []
   for (const m of props.state.messages) {
     const last = out.at(-1)
-    if (m.role === 'user') out.push({ key: m.id, asked: m, cells: 0 })
+    if (m.role === 'user') out.push({ key: m.id, asked: m, cells: 0, charts: 0 })
     else {
       const revision = m.revisionId ? byId.get(m.revisionId) : undefined
-      const done = { answer: m, revision, cells: revision ? countCells(revision.changes) : 0 }
+      const done = { answer: m, revision, cells: revision ? countCells(revision.changes) : 0, charts: revision?.changes.filter(c => c.chart !== undefined).length ?? 0 }
       if (last && !last.answer) Object.assign(last, done)
       else out.push({ key: m.id, ...done })
     }
@@ -105,6 +105,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
           <ul v-if="x.answer.steps.length" class="steps"><li v-for="(s, i) in x.answer.steps" :key="i">{{ fromServer(s) }}</li></ul>
           <template v-for="(f, i) in x.answer.web" :key="i"><p v-if="f.note" class="caveat">{{ fromServer(f.note) }}</p></template>
           <div v-if="x.revision" class="result">
+            <button v-if="x.charts" class="mark" @click="emit('show', x.revision, true)">{{ t.chart.changed(x.charts) }}</button>
             <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
             <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>

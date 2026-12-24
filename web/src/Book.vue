@@ -97,9 +97,10 @@ async function rename(e: Event) {
   if (!name || name === state.value!.name || !(await attempt(() => api('PATCH', `/books/${props.id}`, { name })))) input.value = state.value!.name
 }
 function openTab(name: string) { tabName.value = name; index = state.value!.tabs.findIndex(t => t.name === name) }
-async function show(r: Revision) {
+async function show(r: Revision, chart = false) {
   marked.value = r.id
-  const x = r.changes.find(c => c.tab === tab.value?.name) ?? r.changes.find(c => state.value!.tabs.some(t => t.name === c.tab))
+  const list = r.changes.filter(c => (c.chart !== undefined) === chart)
+  const x = list.find(c => c.tab === tab.value?.name) ?? list.find(c => state.value!.tabs.some(t => t.name === c.tab))
   if (!x) return
   openTab(x.tab)
   pane.value = 'sheet'

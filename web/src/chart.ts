@@ -6,7 +6,7 @@ import type { CellView, ChartAxis, ChartSeries, ChartView } from '../../shared/t
  */
 export interface Box { x: number; y: number; w: number; h: number }
 /** `on` is the colour behind a text that sits on a shape. */
-export interface Text { x: number; y: number; text: string; at: 'start' | 'middle' | 'end'; role: 'title' | 'name' | 'tick' | 'label'; turn?: true; on?: string }
+export interface Text { x: number; y: number; text: string; at: 'start' | 'middle' | 'end'; role: 'title' | 'axistitle' | 'tick' | 'label'; turn?: true; on?: string }
 export type Mark =
   | ({ kind: 'bar'; color: string } & Box)
   | { kind: 'line'; color: string; d: string }
@@ -198,9 +198,9 @@ export function draw(view: ChartView, w: number, h: number, measure: Measure, lo
 
     // Room for the names of the axes, then for their marks.
     const [bottom, side] = across ? [view.y, view.x] : [view.x, view.y]
-    if (bottom?.title && !bottom.hidden) { texts.push({ x: 0, y: plot.y + plot.h - 6, text: bottom.title, at: 'middle', role: 'name' }); plot.h -= LINE }
-    if (side?.title && !side.hidden) { texts.push({ x: plot.x + 7, y: 0, text: side.title, at: 'middle', role: 'name', turn: true }); plot.x += LINE; plot.w -= LINE }
-    if (view.y2?.title && !view.y2.hidden) { texts.push({ x: plot.x + plot.w - 5, y: 0, text: view.y2.title, at: 'middle', role: 'name', turn: true }); plot.w -= LINE }
+    if (bottom?.title && !bottom.hidden) { texts.push({ x: 0, y: plot.y + plot.h - 6, text: bottom.title, at: 'middle', role: 'axistitle' }); plot.h -= LINE }
+    if (side?.title && !side.hidden) { texts.push({ x: plot.x + 7, y: 0, text: side.title, at: 'middle', role: 'axistitle', turn: true }); plot.x += LINE; plot.w -= LINE }
+    if (view.y2?.title && !view.y2.hidden) { texts.push({ x: plot.x + plot.w - 5, y: 0, text: view.y2.title, at: 'middle', role: 'axistitle', turn: true }); plot.w -= LINE }
     const labels = cats.map(name)
     const left = across ? (view.x?.hidden ? 0 : Math.min(area.w * .35, wide(labels.slice(0, 500)))) : first && !view.y?.hidden ? wide(first.scale.ticks.map(first.text)) : 0
     plot.x += left + (left ? 8 : 0); plot.w -= left + (left ? 8 : 0)
@@ -209,7 +209,7 @@ export function draw(view: ChartView, w: number, h: number, measure: Measure, lo
     plot.y += 4; plot.h -= 4
     if (!left) { plot.x += 2; plot.w -= 2 }
     plot.w = Math.max(1, plot.w); plot.h = Math.max(1, plot.h)
-    for (const t of texts) if (t.role === 'name') { if (t.turn) { t.y = plot.y + plot.h / 2; t.text = fit(t.text, plot.h, measure) } else { t.x = plot.x + plot.w / 2; t.text = fit(t.text, plot.w, measure) } }
+    for (const t of texts) if (t.role === 'axistitle') { if (t.turn) { t.y = plot.y + plot.h / 2; t.text = fit(t.text, plot.h, measure) } else { t.x = plot.x + plot.w / 2; t.text = fit(t.text, plot.w, measure) } }
 
     const on = (s: Scale, v: number) => (v - s.min) / (s.max - s.min)
     const size = across ? plot.w : plot.h

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
+import { CHART_DARK, CHART_LIGHT } from '../../shared/chart-colors.ts'
 import type { ChartView } from '../../shared/types.ts'
 import { draw, type Hit } from './chart.ts'
 import { t } from './lang.ts'
-import { darkMark } from './shade.ts'
+import { contrast, darkMark } from './shade.ts'
 import { dark } from './theme.ts'
 
 const props = defineProps<{ view: ChartView; w: number; h: number; quiet?: boolean }>()
@@ -20,10 +21,9 @@ const measure = (text: string, bold?: boolean) => { pen.font = bold ? `650 15px 
 const note = computed(() => (props.view.sampled ? t.value.chart.sampled(props.view.categories?.length || props.view.series?.[0]?.values.length || 0, props.view.sampled) : props.view.simplified ? t.value.chart.simplified : ''))
 const height = computed(() => props.h - (note.value && props.h > 140 ? NOTE : 0))
 const drawing = computed(() => (void ready.value, draw(props.view, props.w, height.value, measure, navigator.language)))
-const tone = (hex: string) => (dark.value ? darkMark(hex) : hex)
-const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
+const tone = (hex: string) => (dark.value ? CHART_DARK[CHART_LIGHT.indexOf(hex)] ?? darkMark(hex) : hex)
 /** A text on a shape is dark or white, whichever reads better there. */
-const ink = (on?: string) => (on ? (light(tone(on)) > 140 ? '#191a2c' : '#ffffff') : undefined)
+const ink = (on?: string) => (on ? (contrast('#ffffff', tone(on)) < 3.5 ? '#191a2c' : '#ffffff') : undefined)
 
 const hit = ref<Hit | null>(null)
 function move(e: PointerEvent) {

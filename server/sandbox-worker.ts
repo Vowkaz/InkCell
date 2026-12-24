@@ -2,7 +2,8 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { getQuickJS } from 'quickjs-emscripten'
 import { colIndex, colName, rectName } from '../shared/a1.ts'
 import type { Change, Raw, Snapshot } from '../shared/types.ts'
-import { behind, listCharts, report as chartReport } from './chart-report.ts'
+import { behind, covered, listCharts, report as chartReport } from './chart-report.ts'
+import { readEdit, readNew } from './chart-write.ts'
 import { chartName } from './chart-xml.ts'
 import { asData, table } from './context.ts'
 import type { Job, Outcome } from './sandbox.ts'
@@ -23,8 +24,7 @@ let edits = 0
 
 const did = (label: string, n = 1) => { edits++; actions.set(label, (actions.get(label) ?? 0) + n) }
 /** The charts the script changed, by id. Ids are of the whole workbook. */
-const drawn = new Set<number>()
-const didChart = (tab: string, id: number) => { drawn.add(id); did(`Changed the chart "${chartName(wb.chart(tab, id))}" in ${size(tab).name}`) }
+const drawn = new Map<number, 'Created' | 'Changed'>()
 const text = (v: unknown, what: string) => { if (typeof v !== 'string' || !v) throw new Error(`${what} must be text.`); return v }
 const whole = (v: unknown, what: string) => { if (!Number.isInteger(v) || (v as number) < 1) throw new Error(`${what} must be a whole number from 1.`); return v as number }
 const place = (axis: string, v: unknown) => (axis === 'rows' ? whole(v, 'The row') : /^[A-Za-z]{1,3}$/.test(String(v)) ? colIndex(String(v)) + 1 : whole(v, 'The column')) - 1
@@ -94,11 +94,19 @@ const host: Record<string, (...a: any[]) => unknown> = {
   },
   charts: t => listCharts(wb, size(t).name),
   editChart: (t, id, changes) => {
-    if (!changes || typeof changes !== 'object' || Object.keys(changes).some(k => k !== 'ranges')) throw new Error('editChart takes { ranges: { "old range": "new range" } }.')
-    const { ranges } = changes
-    if (!ranges || typeof ranges !== 'object' || Array.isArray(ranges) || !Object.keys(ranges).length || Object.values(ranges).some(v => typeof v !== 'string')) throw new Error('ranges needs pairs of an old range and a new one, as text.')
-    wb.setChartRanges(t, whole(id, 'The chart'), ranges)
-    didChart(t, id)
+    const lost = wb.editChart(t, whole(id, 'The chart'), readEdit(changes))
+    edits++
+    if (!drawn.has(id)) drawn.set(id, 'Changed')
+    // A chart made by this script had nothing to lose.
+    if (lost.length && drawn.get(id) !== 'Created') did(`The new type of the chart "${chartName(wb.chart(t, id))}" in ${size(t).name} left out ${lost.join(', ')}`)
+  },
+  chart: (t, options) => { const id = wb.addChart(t, readNew(options)); edits++; drawn.set(id, 'Created'); return id },
+  removeChart: (t, id) => {
+    const name = chartName(wb.chart(t, whole(id, 'The chart')))
+    wb.removeChart(t, id)
+    if (drawn.get(id) === 'Created') edits++
+    else did(`Deleted the chart "${name}" from ${size(t).name}`)
+    drawn.delete(id)
   },
   format: (t, r, s) => { wb.format(t, text(r, 'The range'), style(s) as never); edits++ },
   width: (t, c, px) => { if (typeof px !== 'number') throw new Error('The width must be a number.'); wb.setWidth(t, text(c, 'The columns'), px); did(`Resized columns in ${t}`) },
@@ -169,10 +177,11 @@ const error = await execute(job.script)
 const changes = wb.takeChanges()
 const recalculated = wb.recalculated(changes)
 const snapshot = wb.snapshot()
-const summary = [...summarise(changes, recalculated.changes), ...wb.takeChartNotes()]
+const touched = wb.tabInfo().flatMap(({ name: tab }) => wb.chartsIn(tab).filter(c => drawn.has(c.id)).map(chart => ({ tab, chart })))
+const summary = [...touched.map(({ tab, chart }) => `${drawn.get(chart.id)} the chart "${chartName(chart)}" in ${tab}`), ...summarise(changes, recalculated.changes), ...wb.takeChartNotes()]
 const errors = wb.errors()
 const shown = changes.slice(0, 12).map(x => `${x.tab}!${rectName(x)}\n${table(wb, x.tab, { ...x, c2: Math.min(x.c2, x.c1 + 29) }, 10, 3)}`)
-const charts = [...wb.tabInfo().flatMap(t => wb.chartsIn(t.name).filter(c => drawn.has(c.id)).map(c => chartReport(wb, t.name, c))), ...behind(wb, changes)]
+const charts = [...touched.map(x => chartReport(wb, x.tab, x.chart)), ...behind(wb, changes)]
 const report = [
   `<done>\n${summary.join('\n') || 'Nothing changed.'}\n</done>`,
   `<overwritten>\n${overwritten(job.snapshot, snapshot, changes)}\n</overwritten>`,
@@ -182,5 +191,5 @@ const report = [
   ...(charts.length ? [`<charts>\n${charts.join('\n').slice(0, 20_000)}\n</charts>`] : []),
   ...(logs.length ? [`<log>\n${logs.join('\n').slice(0, 40_000)}\n</log>`] : []),
 ].join('\n')
-const outcome: Outcome = { error, changed: edits > 0, snapshot, changes: [...changes, ...recalculated.changes], summary, report, reply: replied }
+const outcome: Outcome = { error, changed: edits > 0, snapshot, changes: [...touched.map(({ tab, chart }) => ({ tab, ...covered(wb, tab, chart), chart: chart.id })), ...changes, ...recalculated.changes], summary, report, reply: replied }
 parentPort!.postMessage(outcome)

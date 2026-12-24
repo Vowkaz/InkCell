@@ -59,6 +59,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
 - `server/xlsx-filters.ts`: completa o `exceljs`, que não lê nem grava os valores de um filtro nem diz se a altura de uma linha foi escolhida
 - `server/chart-xml.ts`: lê e altera o XML de um gráfico, e troca intervalos. `server/xlsx-charts.ts` tira os gráficos do pacote `.xlsx` antes do `exceljs` e os coloca de volta depois
+- `server/chart-write.ts`: cria e edita gráficos pedidos no chat. O Excel é rígido com a ordem dos elementos: use sempre `put`
 - `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP

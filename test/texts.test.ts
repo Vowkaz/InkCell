@@ -27,6 +27,8 @@ const messages = [
   'Removed the chart "Sales" from Data, because its data was deleted', 'Removed 1 series from the chart "Sales" in Data, because the data was deleted',
   'Moved the chart "Sales" in Data', 'Resized the chart "Sales" in Data', 'Deleted the chart "Sales" from Data', 'There is no chart in Data.', 'There is no chart 7 in Data. Charts: 1, 2.',
   'Changed the chart "Sales" in Data',
+  'Created the chart "Sales" in Data',
+  'The new type of the chart "Sales" in Data left out trend lines, gradients and pictures, the second axis',
 ]
 it('translates every message of the server', () => {
   for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {
