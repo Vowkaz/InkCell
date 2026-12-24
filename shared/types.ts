@@ -20,6 +20,26 @@ export interface Filter { keep: boolean; values: string[] }
 /** A list with its headers in the first row. Filters go by column of the tab. */
 export interface Table extends Rect { filters: Record<number, Filter> }
 
+/** Cells that a chart reads, all in one tab. A whole column or row goes up to the limit of Excel. */
+export interface ChartRef { tab: string; areas: Rect[] }
+/** The cell under the top left corner, how far into it, and the size, in pixels. */
+export interface ChartAt { r: number; c: number; dx: number; dy: number; w: number; h: number }
+/** Another file of the package that a chart needs, such as its colours. `id` is what the XML calls it. */
+export interface ChartPart { id: string; rel: string; path: string; mime: string; data: string; parts?: ChartPart[] }
+/** The XML is the chart. The cells it reads stay out of it, in the order they appear there, so they can follow the workbook. */
+export interface Chart {
+  id: number
+  at: ChartAt
+  refs: ChartRef[]
+  xml: string
+  parts?: ChartPart[]
+  /** Its element in the drawing of the sheet, with its name and description. */
+  frame?: string
+  /** Both corners as the file had them, while nobody moves or resizes it. Offsets are in EMU. */
+  anchor?: { from: Corner; to: Corner; as?: string }
+}
+export interface Corner { r: number; c: number; dx: number; dy: number }
+
 export interface TabInfo {
   name: string; rows: number; cols: number; widths: Record<number, number>
   /** Only the rows that are not of the standard height, in pixels. */
@@ -40,9 +60,13 @@ export interface CellView { v: Raw; f?: string; e?: true; s?: Style }
 
 export interface Snapshot {
   styles: Style[]
-  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number>; heights?: Record<number, number>; tables?: Table[]
+  tabs: { name: string; cells: Raw[][]; styles: (number | null)[][]; widths: Record<number, number>; heights?: Record<number, number>; tables?: Table[]; charts?: Chart[]
     /** Workbooks saved when a tab had only one table. */
     table?: Table }[]
+  /** The theme of the file, kept for the colours of its charts. */
+  theme?: string
+  /** The id of the next chart. Ids are not used again. */
+  nextChart?: number
 }
 
 export interface Revision {

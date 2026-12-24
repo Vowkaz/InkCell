@@ -4,6 +4,8 @@ import { colName, parseRange, rectName } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
 import type { Raw, Rect, Snapshot, Style, Table } from '../shared/types.ts'
 import { clampHeight, filterKey, MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
+import { chartName, onlyVisible } from './chart-xml.ts'
+import { readCharts, type TakenCharts, writeCharts } from './xlsx-charts.ts'
 import './xlsx-filters.ts'
 import type { AutoFilter, FilterColumn } from './xlsx-filters.ts'
 
@@ -16,10 +18,11 @@ const asText = (s: string) => (/^[^A-Za-zÀ-ÿ]/.test(s) || /^(true|false)$/i.te
 
 export async function importXlsx(data: Buffer): Promise<Imported> {
   const file = new ExcelJS.Workbook()
-  try { await file.xlsx.load(data as never) } catch { throw new Error('This file could not be read as .xlsx.') }
+  const taken = await readCharts(data)
+  try { await file.xlsx.load(taken.data as never) } catch { throw new Error('This file could not be read as .xlsx.') }
   const snapshot: Snapshot = { styles: [], tabs: [] }
   const known = new Map<string, number>()
-  const warnings = new Set<string>()
+  const warnings = new Set(taken.warnings)
   const goodFormulas: { tab: string; r: number; c: number }[] = []
 
   for (const ws of file.worksheets) {
@@ -28,7 +31,6 @@ export async function importXlsx(data: Buffer): Promise<Imported> {
     ws.columns?.forEach((col, i) => { if (col.width) tab.widths[i] = Math.round(Math.min(800, Math.max(30, col.width * 7 + 5))) })
     // Excel measures rows in points. The usual height of the file is left to the app, whose rows are taller.
     ws.eachRow({ includeEmpty: true }, (row, rn) => { if (row.height && row.height !== ws.properties.defaultRowHeight) (tab.heights ??= {})[rn - 1] = clampHeight(row.height / .75) })
-    if (ws.getImages().length) warnings.add('Images were left out.')
     ws.eachRow((row, rn) => row.eachCell({ includeEmpty: true }, (cell, cn) => {
       const [r, c] = [rn - 1, cn - 1]
       if (cell.isMerged) {
@@ -71,10 +73,32 @@ export async function importXlsx(data: Buffer): Promise<Imported> {
 
   const wb = new Workbook(snapshot)
   file.worksheets.forEach((ws, i) => { const tables = readTables(ws, wb); if (tables.length) snapshot.tabs[i].tables = tables })
+  addCharts(taken, snapshot, wb, warnings)
   const broken = goodFormulas.filter(({ tab, r, c }) => wb.view(tab, { r1: r, r2: r, c1: c, c2: c })[0][0].e).length
   wb.destroy()
   if (broken) warnings.add(`${broken} formula${broken === 1 ? '' : 's'} could not be calculated here and show${broken === 1 ? 's' : ''} an error. Ask Claude to rewrite ${broken === 1 ? 'it' : 'them'}.`)
   return { snapshot, warnings: [...warnings] }
+}
+
+/** Puts the charts in their tabs, and tells which ones will show more than they did. */
+function addCharts({ charts, theme, hidden }: TakenCharts, snapshot: Snapshot, wb: Workbook, warnings: Set<string>) {
+  if (!charts.size) return
+  if (theme) snapshot.theme = theme
+  snapshot.nextChart = Math.max(...[...charts.values()].flat().map(c => c.id)) + 1
+  const shown = new Workbook(snapshot)
+  for (const t of snapshot.tabs) {
+    const list = charts.get(t.name)
+    if (list) t.charts = list
+    for (const c of list ?? []) {
+      const more = onlyVisible(c.xml) && c.refs.some(({ tab, areas }) => {
+        const was = hidden.get(tab)
+        const size = wb.tabInfo().find(x => x.name === tab)!
+        return was && areas.some(x => [...was.cols].some(n => n >= x.c1 && n <= x.c2 && n < size.cols) || [...was.rows].some(n => n >= x.r1 && n <= x.r2 && n < size.rows && shown.visibleRows(tab, n, n).length))
+      })
+      if (more) warnings.add(`The chart "${chartName(c)}" in "${t.name}" now also shows rows or columns that were hidden.`)
+    }
+  }
+  shown.destroy()
 }
 
 /** The tables of a sheet and its own filter, which is what Google Sheets writes. */
@@ -160,6 +184,7 @@ function writeTable(ws: ExcelJS.Worksheet, wb: Workbook, tab: string, { filters,
 export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
   const wb = new Workbook(snap)
   const file = new ExcelJS.Workbook()
+  if (snap.theme) (file as unknown as { _themes: Record<string, string> })._themes = { theme1: snap.theme }
   let count = 0
   for (const t of wb.tabInfo()) {
     const ws = file.addWorksheet(t.name)
@@ -180,8 +205,9 @@ export async function exportXlsx(snap: Snapshot): Promise<Buffer> {
     }))
     for (const [a, b] of wb.hiddenRows(t.name)) for (let r = a; r <= b; r++) ws.getRow(r + 1).hidden = true
   }
+  const out = await writeCharts(Buffer.from(await file.xlsx.writeBuffer()), snap, (ref, vertical) => wb.chartCells(ref, vertical))
   wb.destroy()
-  return Buffer.from(await file.xlsx.writeBuffer())
+  return out
 }
 
 export function parseCsv(text: string): { rows: string[][]; delimiter: string } {

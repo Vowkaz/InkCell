@@ -1,7 +1,7 @@
 import { DetailedCellError, HyperFormula, type RawCellContent, type SimpleCellAddress, type SimpleCellRange } from 'hyperformula'
 import { cellName, colName, parseRange } from '../shared/a1.ts'
 import { display, isDateFmt } from '../shared/format.ts'
-import type { CellView, Change, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
+import type { CellView, Change, Chart, ChartRef, ColumnValue, Filter, Raw, Rect, Snapshot, Stats, Style, TabInfo, Table } from '../shared/types.ts'
 
 export const MAX_ROWS = 200_000
 export const MAX_COLS = 1_000
@@ -17,7 +17,7 @@ const HF_CONFIG = {
   dateFormats: ['YYYY-MM-DD', 'DD/MM/YYYY'],
 }
 
-interface Tab { name: string; id: number; styles: (Style | undefined)[][]; widths: Record<number, number>; heights: Record<number, number>; tables: Table[] }
+interface Tab { name: string; id: number; styles: (Style | undefined)[][]; widths: Record<number, number>; heights: Record<number, number>; tables: Table[]; charts: Chart[] }
 
 const plain = (x: unknown): Raw => (x instanceof DetailedCellError ? x.value : ((x ?? null) as Raw))
 const area = (x: Rect) => (x.r2 - x.r1 + 1) * (x.c2 - x.c1 + 1)
@@ -76,6 +76,8 @@ export class Workbook {
   private hf: HyperFormula
   private tabs: Tab[]
   private touched: Change[] = []
+  private theme?: string
+  private nextChart = 1
   /** Values when tracking started, by tab id, kept in current coordinates. */
   private before = new Map<number, Raw[][]>()
 
@@ -90,7 +92,10 @@ export class Workbook {
       widths: { ...t.widths },
       heights: { ...t.heights },
       tables: structuredClone(t.tables ?? (t.table ? [t.table] : [])),
+      charts: structuredClone(t.charts ?? []),
     }))
+    this.theme = snap.theme
+    this.nextChart = snap.nextChart ?? 1
   }
 
   static empty(): Snapshot {
@@ -117,8 +122,11 @@ export class Workbook {
         widths: { ...t.widths },
         ...(Object.keys(t.heights).length && { heights: { ...t.heights } }),
         ...(t.tables.length && { tables: structuredClone(t.tables) }),
+        ...(t.charts.length && { charts: structuredClone(t.charts) }),
       })),
       styles,
+      ...(this.theme && { theme: this.theme }),
+      ...(this.nextChart > 1 && { nextChart: this.nextChart }),
     }
   }
 
@@ -648,7 +656,7 @@ export class Workbook {
   addTab(name: string) {
     this.checkTabName(name)
     this.hf.addSheet(name)
-    this.tabs.push({ name, id: this.hf.getSheetId(name)!, styles: [], widths: {}, heights: {}, tables: [] })
+    this.tabs.push({ name, id: this.hf.getSheetId(name)!, styles: [], widths: {}, heights: {}, tables: [], charts: [] })
   }
 
   renameTab(name: string, next: string) {
@@ -665,6 +673,20 @@ export class Workbook {
     this.hf.removeSheet(t.id)
     this.tabs = this.tabs.filter(x => x !== t)
     this.touched = this.touched.filter(x => x.tab !== t.name)
+  }
+
+  /** The cells of a chart range as levels of points. Points that a filter hides are left out. */
+  chartCells({ tab, areas }: ChartRef, vertical: boolean, all = false): CellView[][] {
+    const t = this.tab(tab)
+    const out: CellView[][] = []
+    for (const area of areas) {
+      const x = this.clip(t, area)
+      if (!x) continue
+      const rows = all ? Array.from({ length: x.r2 - x.r1 + 1 }, (_, i) => x.r1 + i) : this.visibleRows(tab, x.r1, x.r2)
+      if (vertical) for (let c = x.c1; c <= x.c2; c++) { const level = (out[c - x.c1] ??= []); for (const r of rows) level.push(this.cell(t, r, c)) }
+      else for (const [i, r] of rows.entries()) { const level = (out[i] ??= []); for (let c = x.c1; c <= x.c2; c++) level.push(this.cell(t, r, c)) }
+    }
+    return out
   }
 
   private checkTabName(name: string) {

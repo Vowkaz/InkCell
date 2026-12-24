@@ -20,6 +20,10 @@ const messages = [
   'Inserted 1 row in Sheet1', 'Deleted 3 columns in Sheet1', 'Added tab Extra', 'Renamed tab Old to New', 'Deleted tab Old',
   'No list was found here. Select it with its headers in the first row.', 'There is no table in Sheet1.', 'Column F is outside the table.',
   'Made A1:C9 a table in Sheet1', 'Turned the table back into plain cells in Sheet1', 'Sorted by column B in Sheet1', 'Filtered column B in Sheet1', 'Removed the filter from column B in Sheet1',
+  'Shapes and text boxes were left out.', 'The charts of this file could not be read and were left out.', '"Chart1" has only a chart and was left out.',
+  'Pivot charts in "Data" that became normal charts, because pivot tables are not kept: 2.', 'Charts in "Data" taken out of a group of shapes: 1.',
+  'Charts in "Data" that keep their last values, because their data comes from another file or a name that moves: 1.', 'Charts in "Data" that could not be read and were left out: 1.',
+  'Charts in "Data" over the limit, which were left out: 1.', 'The chart "Sales" in "Data" now also shows rows or columns that were hidden.',
 ]
 it('translates every message of the server', () => {
   for (const lang of ['pt', 'zh', 'ru', 'ja'] as Lang[]) for (const m of messages) {
