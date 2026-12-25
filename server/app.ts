@@ -12,6 +12,7 @@ import { loginStatus, logOut } from './claude.ts'
 import { isPdf, MAX_PDF_BYTES, MAX_PDFS, type Pdf } from './documents.ts'
 import { exportCsv, exportXlsx, importCsv, importXlsx } from './files.ts'
 import { SignIn } from './login.ts'
+import { type OwnClaude, OwnClaudes } from './own-claude.ts'
 import { Share } from './share.ts'
 import { Store } from './store.ts'
 import { MAX_COLS, MAX_ROWS, Workbook } from './workbook.ts'
@@ -84,21 +85,26 @@ async function readForm(req: FastifyRequest): Promise<{ pdfs: Pdf[]; fields: Rec
 
 /** What someone who came by a shared link can change. Anything new stays closed to them until it is listed here.
  * Requests to Claude spend the plan of the owner, and deleting a workbook cannot be undone. */
-const GUEST_WRITES = new Set(['POST /api/books', 'PATCH /api/books/:id', 'POST /api/import', 'PUT /api/books/:id/cell',
-  ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert', 'presence'].map(x => `POST /api/books/:id/${x}`)])
+const GUEST_WRITES = new Set(['POST /api/books', 'PATCH /api/books/:id', 'POST /api/import', 'POST /api/pdfs', 'PUT /api/books/:id/cell',
+  // With their own Claude account, never the owner's.
+  'POST /api/login', 'POST /api/login/code', 'DELETE /api/login', 'POST /api/login/out',
+  ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert', 'presence', 'messages', 'pdfs', 'continue', 'cancel'].map(x => `POST /api/books/:id/${x}`)])
 
 /** What does not need an account in team mode, because it is how people come in. */
-const NO_ACCOUNT = new Set(['GET /api/session', 'POST /api/session', 'POST /api/invite'])
+const NO_ACCOUNT = new Set(['GET /api/session', 'POST /api/session', 'POST /api/invite', 'POST /api/link'])
 /** What an account that is not of an administrator can do in team mode. Anything new stays closed to it until it is listed here. */
-const MEMBER_ROUTES = new Set(['DELETE /api/session', 'PUT /api/session/password', 'GET /api/login', 'GET /api/books', 'POST /api/books', 'POST /api/import'])
+const MEMBER_ROUTES = new Set(['DELETE /api/session', 'PUT /api/session/password', 'GET /api/login', 'POST /api/login', 'POST /api/login/code', 'DELETE /api/login', 'POST /api/login/out',
+  'GET /api/books', 'POST /api/books', 'POST /api/import', 'POST /api/pdfs'])
+/** Asking Claude, with an account of one's own. An agent has none. */
+const PEOPLE_ONLY = new Set(['POST /api/login', 'POST /api/login/code', 'DELETE /api/login', 'POST /api/login/out', 'POST /api/pdfs', ...['messages', 'pdfs', 'continue', 'cancel'].map(x => `POST /api/books/:id/${x}`)])
 /** The same for a workbook, with the role that each needs in it. */
 const BOOK_ROUTES = new Map<string, Role>([
   ...['GET /export', 'GET /cells', 'GET /charts', 'GET /values', 'GET /stats', 'GET /events', 'POST /presence'].map(x => [x, 'read'] as const),
-  ...['PATCH ', 'PUT /cell', ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert'].map(x => `POST /${x}`)].map(x => [x, 'edit'] as const),
-  ...['GET /access', 'PUT /access'].map(x => [x, 'manage'] as const),
+  ...['PATCH ', 'PUT /cell', ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert', 'messages', 'pdfs', 'continue', 'cancel'].map(x => `POST /${x}`)].map(x => [x, 'edit'] as const),
+  ...['GET /access', 'PUT /access', 'PUT /link'].map(x => [x, 'manage'] as const),
 ].map(([x, role]) => [x.replace(' ', ' /api/books/:id'), role]))
 /** These show nothing of what is inside, so they do not count as opening it. */
-const OUTSIDE = new Set(['PATCH /api/books/:id', 'DELETE /api/books/:id', 'GET /api/books/:id/access', 'PUT /api/books/:id/access'])
+const OUTSIDE = new Set(['PATCH /api/books/:id', 'DELETE /api/books/:id', 'GET /api/books/:id/access', 'PUT /api/books/:id/access', 'PUT /api/books/:id/link'])
 /** The log has one line for each account and workbook in this time, however much is read. */
 const OPENING = 3_600_000
 const routeOf = (req: FastifyRequest) => `${req.method === 'HEAD' ? 'GET' : req.method} ${req.routeOptions.url ?? ''}`
@@ -131,6 +137,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   /** Why an account cannot use a route, if so. */
   const denied = (req: FastifyRequest, who: Account): UserError | null => {
     const route = routeOf(req), needs = BOOK_ROUTES.get(route)
+    if (who.kind === 'agent' && PEOPLE_ONLY.has(route)) return new UserError('Only a person can ask Claude.', 403)
     if (who.admin || MEMBER_ROUTES.has(route) || NO_ACCOUNT.has(route)) return null
     if (!needs) return new UserError('Only an administrator can do that.', 403)
     const id = Id.safeParse(req.params), role = id.success ? access.role(id.data.id, who) : null
@@ -188,11 +195,31 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     return name ? books.agent(name) : undefined
   }
   const signIn = new SignIn(cwd)
-  const share = new Share((req, res) => app.routing(req, res), sharePort)
+  const guests = new OwnClaudes(join(resolve(dataDir), 'guests'), cwd), members = new OwnClaudes(join(resolve(dataDir), 'accounts'), cwd)
   /** A change of mode ends the sharing for good: the old link does not come back with the old mode. */
   let shareEra = accounts.era()
+  const share = new Share((req, res) => app.routing(req, res), sharePort, {
+    read: () => {
+      const saved = store.share()
+      if (!saved || (!accounts.on() && saved.era === accounts.era())) return saved
+      store.setShare(null)
+      return null
+    },
+    write: saved => store.setShare(saved && { ...saved, era: shareEra }),
+  })
   const isGuest = (req: FastifyRequest) => share.isGuest(req.raw)
-  app.addHook('preClose', async () => { await Promise.all([share.stop(), books.shutdown(), signIn.cancel()]) })
+  /** Which guest is behind each request that came by the link. */
+  const guestIds = new WeakMap<FastifyRequest, string>()
+  /** Whose conversation a request belongs to, if it is not the owner's. */
+  const chatOf = (req: FastifyRequest) => { const who = entered.get(req); return guestIds.get(req) ?? (who && accountId(who.id)) }
+  const viewer = (req: FastifyRequest) => ({ chat: chatOf(req) ?? null, old: !!entered.get(req)?.admin })
+  /** Everyone but the owner in personal mode asks with their own Claude account. */
+  const claudesOf = (req: FastifyRequest) => (guestIds.has(req) ? guests : entered.get(req)?.kind === 'person' ? members : null)
+  const claudeOf = (req: FastifyRequest): OwnClaude | undefined => claudesOf(req)?.get(chatOf(req)!)
+  /** After the link stopped working: nothing of the guests goes on, and their accounts do not stay here. */
+  const dismiss = async () => { await books.cancelGuests(); await guests.forgetAll() }
+  app.addHook('preClose', async () => { await Promise.all([share.close(), books.shutdown(), signIn.cancel(), guests.cancel(), members.cancel()]) })
+  app.addHook('onListen', async () => { await share.resume().catch((e: Error) => console.error(`Could not share again: ${e.message}`)); if (!store.share()) await dismiss() })
   app.addHook('onClose', async () => { store.close() })
 
   // Only the expected addresses, and only this app's own page: blocks other websites from reaching it.
@@ -204,12 +231,13 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     eras.set(req, accounts.era())
     if (isGuest(req)) {
       if (team || accounts.era() !== shareEra) return reply.code(403).send({ error: 'Sharing is off in team mode.' })
-      const { here, pass } = share.known(req.raw)
+      const { here, guest } = share.known(req.raw)
       if (!here || !sameSite) return reply.code(403).send({ error: 'Not allowed.' })
       const url = req.routeOptions.url ?? ''
       if (url === '/join/:key') return
-      if (!pass) return url.startsWith('/api/') ? reply.code(401).send({ error: 'This link no longer works. Ask for a new one.' }) : reply.code(401).type('text/plain; charset=utf-8').send('This InkCell link no longer works. Ask for a new one.')
+      if (!guest) return url.startsWith('/api/') ? reply.code(401).send({ error: 'This link no longer works. Ask for a new one.' }) : reply.code(401).type('text/plain; charset=utf-8').send('This InkCell link no longer works. Ask for a new one.')
       if (req.method !== 'GET' && req.method !== 'HEAD' && !GUEST_WRITES.has(`${req.method} ${url}`)) return reply.code(403).send({ error: 'Only the owner of this InkCell can do that.' })
+      guestIds.set(req, guest)
       return
     }
     const known = LOCAL.test(host) || allowed.includes(host.replace(/:\d+$/, '').toLowerCase())
@@ -229,7 +257,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   })
   // Again once the body is here.
   app.addHook('preHandler', async req => { recheck(req); noteOpening(req) })
-  app.addHook('onResponse', async req => { if (req.method !== 'GET' && /^\/api\/(session|invite|accounts|books\/:id\/access)/.test(req.routeOptions.url ?? '')) for (const check of streams) check() })
+  app.addHook('onResponse', async req => { if (req.method !== 'GET' && /^\/api\/(session|invite|accounts|link|books\/:id\/(access|link))/.test(req.routeOptions.url ?? '')) for (const check of streams) check() })
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
     const status = e instanceof UserError ? e.status : (e.statusCode ?? 500)
@@ -273,7 +301,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   app.get('/api/accounts', { onRequest: teamOnly }, async () => accounts.list())
   app.post('/api/accounts', { onRequest: teamOnly }, async req => { const b = AccountBody.parse(req.body), made = accounts.add(b.name, b.kind, b.admin); note(req, 'account-added', { subject: b.name, ...(b.admin && { role: 'manage' }) }); return made })
   app.post('/api/accounts/:id/renew', { onRequest: teamOnly }, async req => { const made = accounts.renew(Id.parse(req.params).id); note(req, 'account-renewed', { subject: accounts.get(made.id).name }); return made })
-  app.delete('/api/accounts/:id', { onRequest: teamOnly }, async (req, reply) => { const { id } = Id.parse(req.params); accounts.cancel(id); books.cancelBy(accountId(id)); note(req, 'account-cancelled', { subject: accounts.get(id).name }); return reply.code(204).send() })
+  app.delete('/api/accounts/:id', { onRequest: teamOnly }, async (req, reply) => { const { id } = Id.parse(req.params); accounts.cancel(id); note(req, 'account-cancelled', { subject: accounts.get(id).name }); await books.cancelBy(accountId(id)); await members.forget(accountId(id)); return reply.code(204).send() })
 
   app.get('/api/log', { onRequest: teamOnly }, async req => {
     const q = z.object({ before: z.coerce.number().int().default(Number.MAX_SAFE_INTEGER), limit: z.coerce.number().int().min(1).max(500).default(200) }).parse(req.query)
@@ -282,17 +310,47 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   /** The number of a workbook that exists. Administrators get here without anyone checking. */
   const real = (req: FastifyRequest) => { const { id } = Id.parse(req.params); if (!store.book(id)) throw new UserError('This workbook does not exist.', 404); return id }
   app.get('/api/books/:id/access', { onRequest: teamOnly }, async req => access.state(real(req), accounts.list()))
+  app.put('/api/books/:id/link', { onRequest: teamOnly }, async (req, reply) => {
+    const b = z.object({ role: z.enum(['read', 'edit']).nullable(), renew: z.boolean().default(false) }).parse(req.body), book = real(req)
+    access.setLink(book, b.role, b.renew)
+    note(req, 'link', { book, role: b.role })
+    return reply.code(204).send()
+  })
+  /** Opens the workbook of a link to the account that is in, or to a new one. */
+  app.post('/api/link', { onRequest: teamOnly }, async (req, reply) => {
+    const b = z.object({ code: z.string().max(200), name: PersonName.optional(), password: Password.optional() }).parse(req.body), who = entered.get(req)
+    if (who?.kind === 'agent') throw new UserError('Only a person can open a link.', 403)
+    const follow = (who: Account) => { const { book, gained } = access.follow(b.code, who); if (gained) log.add('linked', { who, book: store.book(book) }); return book }
+    if (who) return { book: follow(who), session: state(who) }
+    let { book } = access.follow(b.code)
+    if (!b.name || b.password === undefined) throw new UserError('Sign in to InkCell first.', 401)
+    const token = await accounts.join(b.name, b.password, who => {
+      if (!still(req)) throw new UserError('Sign in to InkCell first.', 401)
+      book = follow(who)
+    })
+    enter(req, reply, token)
+    return { book, session: state(accounts.bySession(token)) }
+  })
   app.put('/api/books/:id/access', { onRequest: teamOnly }, async (req, reply) => {
     const book = real(req), b = z.object({ account: z.union([z.literal('team'), z.number().int().min(1)]), role: z.enum(['read', 'edit', 'manage']).nullable() }).parse(req.body)
     const whom = b.account === 'team' ? 'team' : accounts.get(b.account)
     if (whom !== 'team' && whom.status === 'cancelled') throw new UserError('This account does not exist.', 404)
     if (access.set(book, whom, b.role)) note(req, 'access', { book, role: b.role, ...(whom !== 'team' && { subject: whom.name }) })
+    // What someone asked does not go into a workbook they can no longer edit.
+    const asking = books.asking(book), who = accounts.list().find(a => accountId(a.id) === asking), can = who && access.role(book, who)
+    if (who && !(can && covers(can, 'edit'))) await books.cancelBy(accountId(who.id))
     return reply.code(204).send()
   })
 
   app.get('/api/login', async req => {
     // Only administrators ask Claude in team mode, so for the others it is as for a guest.
-    if (isGuest(req) || entered.get(req)?.admin === false) return { status: 'ready', local: false, guest: true, signIn: 'none' }
+    const mine = claudeOf(req)
+    if (mine) {
+      const now = signInOf(req).state()
+      const { status, account } = now.signIn === 'waiting' ? { status: 'signed-out' } as const : await loginStatus(mine.home)
+      return { status, local: false, ...(!entered.get(req)?.admin && { guest: true }), own: true, ...now, ...(account && { account }) }
+    }
+    if (entered.has(req)) return { status: 'ready', local: false, guest: true, signIn: 'none' }
     const local = isHere(req)
     const now = local ? signIn.state() : { signIn: 'none' }
     const { status, account } = now.signIn === 'waiting' ? { status: 'signed-out' } as const : await loginStatus()
@@ -300,26 +358,31 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     return { status, local, ...now, ...(local && account && { account }) }
   })
   // Without team mode there is no sign-in to the app itself, so someone on the network could change whose Claude account it uses.
-  const here = async (req: FastifyRequest) => { if (isGuest(req) || !isHere(req)) throw new UserError('Signing in only works on the computer that runs InkCell.', 403) }
-  app.post('/api/login', { onRequest: here }, async () => ({ url: await signIn.start() }))
-  app.post('/api/login/code', { onRequest: here }, async (req, reply) => { await signIn.code(readCode(req.body)); return reply.code(204).send() })
-  app.delete('/api/login', { onRequest: here }, async (_req, reply) => { await signIn.cancel(); return reply.code(204).send() })
-  app.post('/api/login/out', { onRequest: here }, async (_req, reply) => {
-    await signIn.cancel()
-    if (!await logOut()) throw new UserError('Could not sign out. Run `claude auth logout` in a terminal.', 502)
+  // Everyone else only reaches their own.
+  const here = async (req: FastifyRequest) => { if (!claudesOf(req) && !isHere(req)) throw new UserError('Signing in only works on the computer that runs InkCell.', 403) }
+  const signInOf = (req: FastifyRequest) => claudesOf(req)?.signIn(chatOf(req)!) ?? signIn
+  app.post('/api/login', { onRequest: here }, async req => {
+    const { console } = z.object({ console: z.boolean().default(false) }).parse(req.body ?? {})
+    return { url: await signInOf(req).start(console && !!claudesOf(req)) }
+  })
+  app.post('/api/login/code', { onRequest: here }, async (req, reply) => { await signInOf(req).code(readCode(req.body)); return reply.code(204).send() })
+  app.delete('/api/login', { onRequest: here }, async (req, reply) => { await signInOf(req).cancel(); return reply.code(204).send() })
+  app.post('/api/login/out', { onRequest: here }, async (req, reply) => {
+    await signInOf(req).cancel()
+    if (!await logOut(claudeOf(req)?.home)) throw new UserError('Could not sign out. Run `claude auth logout` in a terminal.', 502)
     return reply.code(204).send()
   })
   const owner = async (req: FastifyRequest) => { if (accounts.on()) throw new UserError('Sharing is off in team mode.', 403)
     if (isGuest(req) || !isHere(req)) throw new UserError('Sharing only works on the computer that runs InkCell.', 403)
     const era = accounts.era()
-    if (era !== shareEra) { await share.stop(); shareEra = era }
+    if (era !== shareEra) { await share.stop(); await dismiss(); shareEra = era }
   }
   app.get('/api/share', { onRequest: owner }, async () => share.state())
   app.post('/api/share', { onRequest: owner }, async () => { await share.start(); return share.state() })
-  app.put('/api/share', { onRequest: owner }, async () => { share.renew(); return share.state() })
-  app.delete('/api/share', { onRequest: owner }, async () => { await share.stop(); return share.state() })
+  app.put('/api/share', { onRequest: owner }, async () => { share.renew(); await dismiss(); return share.state() })
+  app.delete('/api/share', { onRequest: owner }, async () => { await share.stop(); await dismiss(); return share.state() })
   app.get('/join/:key', async (req, reply) => {
-    const cookie = isGuest(req) && share.enter((req.params as { key: string }).key)
+    const cookie = isGuest(req) && share.enter((req.params as { key: string }).key, req.headers.cookie)
     if (!cookie) return reply.code(404).type('text/plain; charset=utf-8').send('This InkCell link no longer works. Ask for a new one.')
     return reply.header('set-cookie', cookie).header('referrer-policy', 'no-referrer').header('cache-control', 'no-store').redirect('/', 303)
   })
@@ -345,23 +408,23 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
       else if (['.csv', '.tsv', '.txt'].includes(ext.toLowerCase())) made = importCsv(data, name)
     } catch (e) { throw new UserError((e as Error).message) }
     if (!made) throw new UserError('Only .xlsx, .csv and .pdf files can be opened.')
-    return own(req, books.create(name.slice(0, 120) || 'Imported', made.snapshot, `Opened ${file.filename}`, made.warnings, by(req)))
+    return own(req, books.create(name.slice(0, 120) || 'Imported', made.snapshot, `Opened ${file.filename}`, made.warnings, by(req), chatOf(req)))
   })
 
   app.post('/api/pdfs', async req => {
     const { pdfs, fields } = await readForm(req)
     const { name, ...ask } = PdfBody.parse(fields)
-    return own(req, books.fromPdfs(name, pdfs, { ...ask, web: false, by: by(req) }))
+    return own(req, books.fromPdfs(name, pdfs, { ...ask, web: false, by: by(req), own: claudeOf(req) }))
   })
   app.post('/api/books/:id/pdfs', async (req, reply) => {
     const { id } = Id.parse(req.params)
     books.assertIdle(id)
     const { pdfs, fields } = await readForm(req)
     const ask = AskBody.omit({ web: true }).parse({ ...fields, ...(typeof fields.selection === 'string' && { selection: json(fields.selection) }) })
-    books.askPdfs(id, pdfs, { ...ask, web: false, by: by(req) })
+    books.askPdfs(id, pdfs, { ...ask, web: false, by: by(req), own: claudeOf(req) })
     return reply.code(202).send()
   })
-  app.post('/api/books/:id/continue', async (req, reply) => { books.goOn(Id.parse(req.params).id, by(req)); return reply.code(202).send() })
+  app.post('/api/books/:id/continue', async (req, reply) => { books.goOn(Id.parse(req.params).id, by(req), claudeOf(req)); return reply.code(202).send() })
 
   app.get('/api/books/:id/export', async (req, reply) => {
     const { id } = Id.parse(req.params)
@@ -441,8 +504,8 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     if (x.r2 < x.r1 || x.c2 < x.c1) throw new UserError('That range is not valid.')
     try { return books.stats(Id.parse(req.params).id, tab, x) } catch (e) { throw e instanceof UserError ? e : new UserError((e as Error).message, 404) }
   })
-  app.post('/api/books/:id/messages', async (req, reply) => { books.ask(Id.parse(req.params).id, { ...AskBody.parse(req.body), by: by(req) }); return reply.code(202).send() })
-  app.post('/api/books/:id/cancel', async (req, reply) => { books.cancel(Id.parse(req.params).id); return reply.code(202).send() })
+  app.post('/api/books/:id/messages', async (req, reply) => { books.ask(Id.parse(req.params).id, { ...AskBody.parse(req.body), by: by(req), own: claudeOf(req) }); return reply.code(202).send() })
+  app.post('/api/books/:id/cancel', async (req, reply) => { books.cancel(Id.parse(req.params).id, entered.get(req)?.admin ? undefined : chatOf(req)); return reply.code(202).send() })
   app.post('/api/books/:id/revert', async (req, reply) => {
     const b = z.object({ revision: z.number().int(), seen: z.number().int().optional() }).parse(req.body)
     books.revert(Id.parse(req.params).id, b.revision, b.seen, by(req))
@@ -482,7 +545,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     const mark = { at: Date.now() }
     if (who) heard.set(who.tab, mark)
     check()
-    const stop = books.watch(id, e => { if (hears(e)) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`); else reply.raw.destroy() }, who)
+    const stop = books.watch(id, e => { if (hears(e)) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`); else reply.raw.destroy() }, who, viewer(req))
     const beat = setInterval(() => {
       // Whoever is still there connects again by itself.
       if ((who && Date.now() - mark.at > SILENCE) || !inside()) reply.raw.destroy()

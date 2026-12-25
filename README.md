@@ -82,8 +82,9 @@ An agent that runs commands on the same computer can create and edit workbooks. 
 
 Click **Share** at the bottom of the page, on the computer that runs InkCell, and send the link or show the QR code. There is nothing to configure. Each person picks a name, and you see each other's selection and changes live.
 
-- **Who has the link** sees and edits all your workbooks, including the conversations. They cannot delete a workbook, use your Claude account or send requests to Claude.
-- **It ends** when you click **Stop sharing** or InkCell closes. **New link** cuts off everyone who used the old one.
+- **Who has the link** sees and edits all your workbooks, and the history of changes. They cannot delete a workbook or use your Claude account.
+- **To ask Claude,** each person signs in with their own Claude account, on the page itself, and has their own conversation. Nothing to install. Their sign-in is kept by Claude Code on this computer, apart from yours, and is erased when they sign out, when you make a new link or when you stop sharing. Whoever controls this computer could reach it, so they should trust you.
+- **It stays on, with the same link,** until you click **Stop sharing**, even if InkCell or the computer restarts. While InkCell is closed, nobody can get in. If the address of your computer changes, copy the link again. **New link** cuts off everyone who used the old one.
 - **If two people edit the same cell,** the last edit stays and the other one is in the history. Undoing other people's changes asks first.
 - **If the link does not open,** allow the port it shows (4681, one above the port of the app) in the firewall of this computer.
 
@@ -95,9 +96,9 @@ The link works on your own network, and the connection is not encrypted. For som
 2. The other person does the same, and you [share this computer with them](https://tailscale.com/kb/1084/sharing) in the Tailscale admin console.
 3. Open **Share** and choose **Anywhere, with Tailscale**.
 
-## For a company
+## For a company, or a server
 
-In team mode, each person has an account and each agent a key, every workbook has its own access, and a log says who opened or exported what. It takes one command on the computer that runs InkCell, and HTTPS for the others. See [docs/team.md](docs/team.md).
+In team mode, each person has an account and each agent a key, anyone can share a workbook by link without going to the computer that runs InkCell, every workbook has its own access, and a log says who opened or exported what. It takes one command on the computer that runs InkCell, and HTTPS for the others. See [docs/team.md](docs/team.md).
 
 ## Use it from your phone
 

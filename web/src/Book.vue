@@ -126,7 +126,7 @@ function drop(e: DragEvent) {
   e.preventDefault()
   dropping.value = false
   const files = [...e.dataTransfer!.files]
-  error.value = guest.value ? (team.value ? t.value.team.noPdfs : t.value.server.ownerOnly) : files.every(f => /\.pdf$/i.test(f.name)) ? '' : t.value.onlyPdfs
+  error.value = readonly.value ? t.value.team.readOnly : files.every(f => /\.pdf$/i.test(f.name)) ? '' : t.value.onlyPdfs
   if (error.value) return
   pdfs.value = [...pdfs.value, ...files]
   pane.value = 'chat'

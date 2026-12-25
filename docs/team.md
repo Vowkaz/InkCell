@@ -4,7 +4,7 @@ In team mode, one computer runs InkCell and everyone comes in with their own acc
 
 What to know first:
 
-- **Claude is for administrators only.** Requests use the Claude account signed in on that computer. Check Anthropic's terms before you use it for a company.
+- **Each person asks Claude with their own account,** and has their own conversation. They sign in on the page itself, administrators included. Claude Code keeps each sign-in in a folder of its own on that computer, so people should trust who controls it. Check Anthropic's terms before you use it for a company.
 - **The files are not encrypted.** Whoever can read the folder of the workbooks can read everything, without InkCell. See [the computer](#the-computer).
 - **Other computers need HTTPS.** Without it, InkCell refuses them, because passwords could be read on the way.
 
@@ -34,9 +34,17 @@ Administrators have **Team** at the bottom of the page. There they add people an
 - **An agent** gets a key, shown once. Give it to the agent with [agent.md](agent.md).
 - **Cancelling access** works at once, on every device. The name stays in the history, and nobody else can take it.
 
+## Share a workbook
+
+Whoever manages a workbook clicks **Share**, creates its link and sends it. Nobody has to go to the computer that runs InkCell.
+
+- **Whoever has the link** opens only that workbook, to read or to edit. Without an account, they create one with a name and a password, and are then part of the team: they can create workbooks, and open the ones shared with everyone on the team.
+- **The link stays the same** until it is changed or removed. That does not send away who already came by it: change their access in the same place.
+- **The log** says who created a link and who came by it. An administrator can cancel any account.
+
 ## Who opens what
 
-Whoever creates a workbook manages it, and chooses in **Access** who else can read, edit or manage it.
+Whoever creates a workbook manages it, and chooses in **Share** who else can read, edit or manage it.
 
 - **Everyone on the team** covers people. Each agent needs its own access, and cannot manage a workbook.
 - **Administrators** open every workbook, and only they delete one.
@@ -45,6 +53,18 @@ Whoever creates a workbook manages it, and chooses in **Access** who else can re
 The log keeps sign-ins, failed attempts, openings, exports, renames, deletions and changes of access for one year. Reading the same workbook again within an hour is one line. It never has passwords, keys or what is in the cells. Changes to cells are in the history of each workbook.
 
 ## HTTPS
+
+### With Tailscale
+
+The simplest way, without a domain or an open port. Install [Tailscale](https://tailscale.com/download) on the computer that runs InkCell and on the others, turn on HTTPS certificates in its admin console, and run:
+
+```sh
+tailscale serve --bg 4680
+```
+
+It shows an address like `https://computer.your-net.ts.net`, which does not change when the IP does. Use that name in `INKCELL_ALLOWED_HOSTS`, with `INKCELL_PROXY=1`, as shown below. Someone outside your Tailscale network needs [this computer shared with them](https://tailscale.com/kb/1084/sharing).
+
+### With a domain
 
 Put a proxy on the same computer. InkCell stays closed to the network, and only the proxy reaches it. With [Caddy](https://caddyserver.com/docs/install), this is the whole `Caddyfile`:
 

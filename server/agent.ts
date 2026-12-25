@@ -83,6 +83,7 @@ export interface Request {
   /** Latest changes to the workbook, oldest first. */
   history: string[]
   cwd: string
+  home?: string
   signal: AbortSignal
   onPhase: (phase: Phase) => void
 }
@@ -129,7 +130,7 @@ async function work(o: Request, onWeb: (found: Finding[]) => void): Promise<Resu
   const context = describe(wb, o.selection)
   wb.destroy()
   const past = o.history.length ? `<latest_changes>\n${o.history.join('\n')}\n</latest_changes>\n` : ''
-  const ask = (prompt: string, session?: string) => runClaude({ prompt, session, system: SYSTEM + (docs ? DOCUMENTS : useWeb ? WEB_ON : WEB_OFF), model: o.model, cwd: o.cwd, signal: o.signal })
+  const ask = (prompt: string, session?: string) => runClaude({ prompt, session, system: SYSTEM + (docs ? DOCUMENTS : useWeb ? WEB_ON : WEB_OFF), model: o.model, cwd: o.cwd, home: o.home, signal: o.signal })
 
   const today = new Date().toLocaleDateString('sv')
 
@@ -142,7 +143,7 @@ async function work(o: Request, onWeb: (found: Finding[]) => void): Promise<Resu
   if (questions?.length) {
     o.onPhase('searching')
     onWeb(questions.slice(0, MAX_QUESTIONS).map(question => ({ question, answer: '', sources: [] })))
-    const found = await search(questions, { today, model: o.model, cwd: o.cwd, signal: o.signal })
+    const found = await search(questions, { today, model: o.model, cwd: o.cwd, home: o.home, signal: o.signal })
     if ('error' in found) return { error: kept(found.error) }
     onWeb(found)
     o.onPhase('writing')

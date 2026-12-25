@@ -82,7 +82,7 @@ it('makes whoever creates a workbook its manager, and an agent only its editor',
   const { id: its } = await (await call('POST', '/api/books', { name: 'Its' }, bot.headers)).json()
   expect([await list(bia.headers), await list(caio.headers), await list(bot.headers)]).toMatchObject([[{ id: hers, role: 'manage' }], [], [{ id: its, role: 'edit' }]])
   const access = await (await call('GET', `/api/books/${hers}/access`, undefined, bia.headers)).json() as AccessState
-  expect(access).toEqual({ team: null, accounts: expect.arrayContaining([{ id: caio.id, name: 'Caio', kind: 'person', admin: false, role: null }, { id: bia.id, name: 'Bia', kind: 'person', admin: false, role: 'manage' }]) })
+  expect(access).toEqual({ link: null, team: null, accounts: expect.arrayContaining([{ id: caio.id, name: 'Caio', kind: 'person', admin: false, role: null }, { id: bia.id, name: 'Bia', kind: 'person', admin: false, role: 'manage' }]) })
   const share = (account: number, role: string) => call('PUT', `/api/books/${hers}/access`, { account, role }, bia.headers).then(r => r.status)
   expect(await share(caio.id, 'edit')).toBe(204); expect(await list(caio.headers)).toMatchObject([{ id: hers }])
   expect(await share(bot.id, 'manage')).toBe(400); expect(await share(bot.id, 'read')).toBe(204); expect(await share(999, 'read')).toBe(404)

@@ -6,7 +6,6 @@ import { t, when } from './lang.ts'
 import { guest } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelScape from './PixelScape.vue'
-import { team } from './session.ts'
 
 const books = ref<BookInfo[] | null>(null)
 const error = ref('')
@@ -36,7 +35,6 @@ const open = (file?: File | null) => file && attempt(async () => {
 })
 const isPdf = (f: File) => /\.pdf$/i.test(f.name)
 function take(files: File[]) {
-  if (guest.value && files.some(isPdf)) { error.value = team.value ? t.value.team.noPdfs : t.value.server.ownerOnly; return }
   if (!files.some(isPdf)) return void open(files[0])
   error.value = files.every(isPdf) ? '' : t.value.pdfMixed
   if (error.value) return
@@ -82,8 +80,8 @@ onMounted(() => { document.title = 'InkCell'; void load() })
         <p>{{ t.pitch }}</p>
         <div class="actions">
           <button class="btn primary" :disabled="busy" @click="create">{{ t.create }}</button>
-          <button class="btn" :disabled="busy" @click="picker!.click()">{{ guest ? t.openGuest : t.open }}</button>
-          <input ref="picker" type="file" multiple :accept="guest ? '.xlsx,.csv,.tsv,.txt' : '.xlsx,.csv,.tsv,.txt,.pdf'" hidden @change="pick">
+          <button class="btn" :disabled="busy" @click="picker!.click()">{{ t.open }}</button>
+          <input ref="picker" type="file" multiple accept=".xlsx,.csv,.tsv,.txt,.pdf" hidden @change="pick">
         </div>
       </div>
       <LoginNotice />

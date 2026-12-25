@@ -8,7 +8,7 @@ const messages = [
   'Only who manages this workbook can do that.',
   'Only a person can manage a workbook.',
   'Sign in to InkCell first.',
-  'Only an administrator can do that.',
+  'Only an administrator can do that.', 'Only a person can ask Claude.', 'Only a person can open a link.',
   'The name or the password is wrong.',
   'Too many attempts. Wait 15 minutes and try again.',
   'This invitation no longer works. Ask an administrator for a new one.',

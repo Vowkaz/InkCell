@@ -33,7 +33,7 @@ curl -sS http://localhost:4680/api/books -H "Authorization: Bearer $INKCELL_KEY"
 
 - Keep the key in an environment variable or a secrets file. Never put it in a cell, a message, a URL or a file of a project.
 - Your name comes from the key, and `X-InkCell-Agent` is ignored.
-- You only see the workbooks you were given, and the ones you create. For others, ask the person to add you in **Access**. `This workbook does not exist.` can also mean that you have no access.
+- You only see the workbooks you were given, and the ones you create. For others, ask the person to add you in **Share**. `This workbook does not exist.` can also mean that you have no access.
 - You cannot delete workbooks, ask InkCell's Claude or change who has access.
 - A `401` means that the key is wrong or was cancelled. Stop and tell the person: do not try others.
 - From another computer, use the `https://` address they gave you.

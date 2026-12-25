@@ -57,10 +57,10 @@ export function readFindings(text: string, questions: string[]): Finding[] | nul
 }
 
 /** Searches in its own process. It gets the first few questions only, never the workbook or the request. */
-export async function search(questions: string[], o: { today: string; model: string; cwd: string; signal: AbortSignal }): Promise<Finding[] | { error: string }> {
+export async function search(questions: string[], o: { today: string; model: string; cwd: string; home?: string; signal: AbortSignal }): Promise<Finding[] | { error: string }> {
   const asked = questions.slice(0, MAX_QUESTIONS)
   const prompt = `Today is ${o.today}.\n${asked.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
-  const res = await runClaude({ prompt, system: SYSTEM, web: true, model: o.model, cwd: o.cwd, signal: o.signal })
+  const res = await runClaude({ prompt, system: SYSTEM, web: true, model: o.model, cwd: o.cwd, home: o.home, signal: o.signal })
   if ('error' in res) return res
   const found = readFindings(res.text, asked)
   if (!found) return { error: 'The web search did not return a usable answer. Try again.' }

@@ -3,6 +3,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { Access } from './access.ts'
 import { Accounts } from './accounts.ts'
 import { Log } from './log.ts'
+import type { SavedShare } from './share.ts'
 import type { Author, BookInfo, Change, Finding, Message, Revision, Snapshot } from '../shared/types.ts'
 
 const KEEP_REVISIONS = 200
@@ -33,6 +34,8 @@ export class Store {
     const columns = this.db.pragma('table_info(messages)') as { name: string }[]
     if (!columns.some(c => c.name === 'script')) this.db.exec('ALTER TABLE messages ADD COLUMN script TEXT')
     if (!columns.some(c => c.name === 'web')) this.db.exec('ALTER TABLE messages ADD COLUMN web TEXT')
+    // Whose conversation it is: null for the owner's, or else a guest or an account.
+    if (!columns.some(c => c.name === 'chat')) this.db.exec('ALTER TABLE messages ADD COLUMN chat TEXT')
     this.access = new Access(this.db)
     this.log = new Log(this.db)
     this.accounts = new Accounts(this.db, this.log)
@@ -40,6 +43,16 @@ export class Store {
 
   close() { this.db.close() }
   get isOpen() { return this.db.open }
+
+  /** The sharing that is on, if any. */
+  share(): SavedShare | null {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = 'share'").get() as { value: string } | undefined
+    return row ? JSON.parse(row.value) as SavedShare : null
+  }
+  setShare(saved: SavedShare | null) {
+    if (saved) this.db.prepare("INSERT INTO settings (key, value) VALUES ('share', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(JSON.stringify(saved))
+    else this.db.prepare("DELETE FROM settings WHERE key = 'share'").run()
+  }
 
   books(): BookInfo[] {
     return this.db.prepare('SELECT id, name, updated AS updatedAt FROM books ORDER BY updated DESC').all() as BookInfo[]
@@ -82,13 +95,13 @@ export class Store {
     return row && JSON.parse(gunzipSync(row.snapshot).toString())
   }
 
-  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[]; script?: string | null; web?: Finding[]; author?: Author | null }) {
-    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, script, web, created, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), m.script ?? null, m.web ? JSON.stringify(m.web) : null, Date.now(), m.author ? JSON.stringify(m.author) : null)
+  addMessage(book: number, m: Pick<Message, 'role' | 'text' | 'status' | 'revisionId'> & { steps?: string[]; script?: string | null; web?: Finding[]; author?: Author | null; chat?: string | null }) {
+    this.db.prepare('INSERT INTO messages (book, role, text, status, revision, steps, script, web, created, author, chat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(book, m.role, m.text, m.status, m.revisionId, JSON.stringify(m.steps ?? []), m.script ?? null, m.web ? JSON.stringify(m.web) : null, Date.now(), m.author ? JSON.stringify(m.author) : null, m.chat ?? null)
   }
 
-  messages(book: number): Message[] {
-    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, script, web, created AS createdAt, author FROM messages WHERE book = ? ORDER BY id').all(book) as (Omit<Message, 'steps' | 'web' | 'author'> & { steps: string; web: string | null; author: string | null })[]
+  messages(book: number, chat: string | null = null, old = false): Message[] {
+    const rows = this.db.prepare('SELECT id, role, text, status, revision AS revisionId, steps, script, web, created AS createdAt, author FROM messages WHERE book = ? AND (chat IS ? OR (chat IS NULL AND ?)) ORDER BY id').all(book, chat, old ? 1 : 0) as (Omit<Message, 'steps' | 'web' | 'author'> & { steps: string; web: string | null; author: string | null })[]
     return rows.map(m => ({ ...m, steps: JSON.parse(m.steps), web: m.web ? JSON.parse(m.web) : null, author: m.author ? JSON.parse(m.author) : null }))
   }
 }

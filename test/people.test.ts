@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -176,7 +176,7 @@ it('is closed until shared, and then only opens with the key', async () => {
   expect(rebound).toBe(403)
 })
 
-it('lets a guest edit, but not delete, ask Claude, or touch the account or the sharing', async () => {
+it('lets a guest edit, but not delete or touch the sharing', async () => {
   const s = (await share())!, { cookie } = await join_(s)
   const guest = (method: string, url: string, body?: object) => call(method, url, body, { cookie, ...as(tabs.eva) }, s.door)
   const eva = await watch(tabs.eva, 'Eva', tabs.eva, s.door, { cookie }), ana = await watch(tabs.ana, 'Ana')
@@ -185,11 +185,9 @@ it('lets a guest edit, but not delete, ask Claude, or touch the account or the s
   await expect.poll(() => ana.state().revisions.at(-1)?.author?.name).toBe('Eva')
   expect((await guest('POST', `/api/books/${id}/revert`, { revision: revisions().at(-1)!.id })).status).toBe(204)
   expect((await guest('POST', '/api/books', { name: 'New' })).status).toBe(200)
-  expect(await (await guest('GET', '/api/login')).json()).toEqual({ status: 'ready', local: false, guest: true, signIn: 'none' })
+  expect(await (await guest('GET', '/api/login')).json()).toEqual({ status: 'signed-out', local: false, guest: true, own: true, signIn: 'none' })
   const closed: [string, string, object?][] = [
-    ['DELETE', `/api/books/${id}`], ['POST', `/api/books/${id}/messages`, { text: 'x' }], ['POST', `/api/books/${id}/pdfs`, {}], ['POST', '/api/pdfs', {}],
-    ['POST', `/api/books/${id}/continue`, {}], ['POST', `/api/books/${id}/cancel`, {}],
-    ['POST', '/api/login', {}], ['POST', '/api/login/code', { code: 'x' }], ['DELETE', '/api/login'], ['POST', '/api/login/out', {}],
+    ['DELETE', `/api/books/${id}`],
     ['GET', '/api/share'], ['POST', '/api/share', {}], ['PUT', '/api/share', {}], ['DELETE', '/api/share'],
   ]
   for (const [method, url, body] of closed) expect((await guest(method, url, body)).status, `${method} ${url}`).toBe(403)
@@ -208,6 +206,121 @@ it('sends guests away with a new link, and when sharing stops', async () => {
   expect((await join_(s)).res.status).toBe(404); expect((await join_(now)).res.status).toBe(303)
   expect(await share('DELETE')).toBeNull()
   await expect(call('GET', '/', undefined, {}, s.door)).rejects.toThrow()
+})
+
+/** Closes the app and opens it again on the same data. */
+async function restart() {
+  open.splice(0).forEach(w => w.close())
+  await ctx.app.close()
+  ctx = await buildApp(dir)
+  await ctx.app.listen({ host: '127.0.0.1', port: 0 })
+  base = `http://127.0.0.1:${(ctx.app.server.address() as AddressInfo).port}`
+}
+
+it('keeps sharing with the same link after a restart, and guests stay in', async () => {
+  await share()
+  const s = (await share('PUT'))!, { cookie } = await join_(s)
+  for (let i = 0; i < 2; i++) {
+    await restart()
+    await expect.poll(() => share('GET')).toMatchObject({ key: s.key, port: s.port })
+    expect((await call('GET', '/api/books', undefined, { cookie }, s.door)).status).toBe(200)
+    expect((await join_(s)).res.status).toBe(303)
+  }
+})
+
+it('does not share after a restart if the owner never did or stopped', async () => {
+  await restart()
+  expect(await share('GET')).toBeNull()
+  const s = (await share())!
+  await share('DELETE')
+  await restart()
+  expect(await share('GET')).toBeNull()
+  expect((await share())!.key).not.toBe(s.key)
+})
+
+it('does not bring the link back if team mode changed while the app was closed', async () => {
+  await share()
+  open.splice(0).forEach(w => w.close())
+  await ctx.app.close()
+  const store = new Store(join(dir, 'inkcell.db'))
+  store.accounts.turnOn('Ana'); store.accounts.turnOff(); store.close()
+  ctx = await buildApp(dir)
+  await ctx.app.listen({ host: '127.0.0.1', port: 0 })
+  base = `http://127.0.0.1:${(ctx.app.server.address() as AddressInfo).port}`
+  expect(await share('GET')).toBeNull()
+})
+
+/** A guest with a name for the tab, and what Claude will answer. */
+async function guest(s: { door: string; key: string }, tab: string) {
+  const { cookie } = await join_(s)
+  return { cookie, call: (method: string, url: string, body?: object) => call(method, url, body, { cookie, ...as(tab) }, s.door), watch: () => watch(tab, '', tab, s.door, { cookie }) }
+}
+const script = (v: number) => `\`\`\`js\nsheet('Sheet1').set('A1', [[${v}]])\n\`\`\``
+function answers(...replies: unknown[]) {
+  process.env.FAKE_LOG = join(dir, 'log'); process.env.FAKE_REPLIES = join(dir, 'replies')
+  writeFileSync(join(dir, 'replies'), JSON.stringify(replies))
+}
+const calls = () => readFileSync(join(dir, 'log'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as { home?: string })
+const request = { text: 'Private wish', model: 'sonnet', web: false }
+
+it('lets each guest ask with their own account, in their own conversation', async () => {
+  answers('Hi Eva', 'Hi owner')
+  const s = (await share())!, eva = await guest(s, tabs.eva), bia = await guest(s, tabs.bia)
+  expect(await (await eva.call('GET', '/api/login')).json()).toEqual({ status: 'signed-out', local: false, guest: true, own: true, signIn: 'none' })
+  // Without an account of their own, the owner's is not used.
+  expect((await eva.call('POST', `/api/books/${id}/messages`, request)).status).toBe(202)
+  await ctx.books.settled(id)
+  expect(existsSync(join(dir, 'log'))).toBe(false)
+  const ana = await watch(tabs.ana, 'Ana'), evas = await eva.watch(), bias = await bia.watch()
+  expect(evas.state().messages.at(-1)).toMatchObject({ status: 'error', text: expect.stringContaining('signed out') })
+
+  await eva.call('POST', '/api/login', {})
+  expect((await eva.call('POST', '/api/login/code', { code: 'good#code' })).status).toBe(204)
+  expect(await (await eva.call('GET', '/api/login')).json()).toMatchObject({ status: 'ready', account: { email: 'ana@example.com' } })
+  expect(await (await bia.call('GET', '/api/login')).json()).toMatchObject({ status: 'signed-out' })
+
+  await eva.call('POST', `/api/books/${id}/messages`, request)
+  await ctx.books.settled(id)
+  await expect.poll(() => evas.state().messages.at(-1)!.text).toBe('Hi Eva')
+  await call('POST', `/api/books/${id}/messages`, { ...request, text: 'Mine' }, as(tabs.ana))
+  await ctx.books.settled(id)
+  await expect.poll(() => ana.state().messages.map(m => m.text)).toEqual(['Mine', 'Hi owner'])
+  expect(evas.state().messages).toHaveLength(4)
+  expect(bias.state().messages).toEqual([])
+  for (const w of [ana, bias]) expect(JSON.stringify(w.events)).not.toContain('Private wish')
+  expect(calls().map(c => !!c.home)).toEqual([true, false])
+})
+
+it('tells the others that Claude is busy, and only lets the owner or who asked stop it', async () => {
+  answers({ hang: true })
+  const s = (await share())!, eva = await guest(s, tabs.eva), bia = await guest(s, tabs.bia)
+  await eva.call('POST', '/api/login', {}); await eva.call('POST', '/api/login/code', { code: 'good#code' })
+  const evas = await eva.watch(), bias = await bia.watch()
+  await eva.call('POST', `/api/books/${id}/messages`, request)
+  await expect.poll(() => bias.state().turn).toMatchObject({ other: true })
+  expect(evas.state().turn).not.toHaveProperty('other')
+  expect((await bia.call('POST', `/api/books/${id}/cancel`, {})).status).toBe(403)
+  expect((await eva.call('POST', `/api/books/${id}/cancel`, {})).status).toBe(202)
+  await ctx.books.settled(id)
+  await expect.poll(() => evas.state().messages.at(-1)?.status).toBe('cancelled')
+})
+
+it('erases the accounts of guests when the link ends, but not on a restart', async () => {
+  answers({ hang: true }, script(1))
+  const s = (await share())!, eva = await guest(s, tabs.eva), homes = () => (existsSync(join(dir, 'guests')) ? readdirSync(join(dir, 'guests')) : [])
+  await eva.call('POST', '/api/login', {}); await eva.call('POST', '/api/login/code', { code: 'good#code' })
+  await restart()
+  await expect.poll(() => share('GET')).toMatchObject({ key: s.key })
+  expect(await (await eva.call('GET', '/api/login')).json()).toMatchObject({ status: 'ready' })
+  await eva.call('POST', `/api/books/${id}/messages`, request)
+  expect(homes()).toHaveLength(1)
+  const now = (await share('PUT'))!
+  expect(homes()).toEqual([])
+  expect(ctx.books.state(id).turn).toBeNull()
+  // The same browser finds its conversation again.
+  const back = await call('GET', `/join/${now.key}`, undefined, { cookie: eva.cookie }, now.door), cookie = back.headers.get('set-cookie')!.split(';')[0]
+  expect((await watch(tabs.eva, '', tabs.eva, now.door, { cookie })).state().messages[0].text).toBe('Private wish')
+  expect(await (await call('GET', '/api/login', undefined, { cookie }, now.door)).json()).toMatchObject({ status: 'signed-out' })
 })
 
 it('lists the addresses that others can reach', () => {

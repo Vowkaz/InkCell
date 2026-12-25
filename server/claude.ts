@@ -1,11 +1,18 @@
 import { execFile, spawn } from 'node:child_process'
+import { join } from 'node:path'
 
 export const claudeCommand = () => process.env.INKCELL_CLAUDE_BIN || 'claude'
 export const NO_CLAUDE = 'Claude Code was not found. Install it from https://claude.com/claude-code and sign in, then try again.'
 
-/** The user's own login is used. API keys and settings of a surrounding Claude Code session are left out. */
-export function claudeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/** The user's own login is used. API keys and settings of a surrounding Claude Code session are left out.
+ * With `home`, the login is the one kept in that folder, and nothing of the owner's is within reach. */
+export function claudeEnv(from: NodeJS.ProcessEnv = process.env, home?: string): NodeJS.ProcessEnv {
   const env = { ...from }
+  if (home) {
+    for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE)/.test(k)) delete env[k]
+    // The sign-in page is for the guest: in the browser of this computer, the owner's account could answer it.
+    return { ...env, CLAUDE_CONFIG_DIR: home, ANTHROPIC_CONFIG_DIR: join(home, 'anthropic'), BROWSER: 'true' }
+  }
   for (const k of Object.keys(env)) {
     if (k === 'CLAUDE_CODE_OAUTH_TOKEN') continue
     if (/^(ANTHROPIC_|CLAUDE_CODE_)/.test(k) || k === 'CLAUDECODE') delete env[k]
@@ -16,9 +23,9 @@ export function claudeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.Process
 export type Login = 'ready' | 'signed-out' | 'missing'
 
 /** Whose Claude account is in use, and whether there is one. */
-export function loginStatus(): Promise<{ status: Login; account?: { email: string; plan: string } }> {
+export function loginStatus(home?: string): Promise<{ status: Login; account?: { email: string; plan: string } }> {
   return new Promise(resolve => {
-    execFile(claudeCommand(), ['auth', 'status'], { env: claudeEnv(), timeout: 15_000 }, (err, stdout) => {
+    execFile(claudeCommand(), ['auth', 'status'], { env: claudeEnv(process.env, home), timeout: 15_000 }, (err, stdout) => {
       if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') return resolve({ status: 'missing' })
       try {
         const { loggedIn, email, subscriptionType } = JSON.parse(stdout)
@@ -28,10 +35,10 @@ export function loginStatus(): Promise<{ status: Login; account?: { email: strin
   })
 }
 
-/** Signs out Claude Code itself, so also in the terminal. Whether it worked. */
-export async function logOut(): Promise<boolean> {
-  await new Promise<void>(resolve => { execFile(claudeCommand(), ['auth', 'logout'], { env: claudeEnv(), timeout: 15_000 }, () => resolve()) })
-  return (await loginStatus()).status === 'signed-out'
+/** Signs out Claude Code itself, so also in the terminal, or only a guest. Whether it worked. */
+export async function logOut(home?: string): Promise<boolean> {
+  await new Promise<void>(resolve => { execFile(claudeCommand(), ['auth', 'logout'], { env: claudeEnv(process.env, home), timeout: 15_000 }, () => resolve()) })
+  return (await loginStatus(home)).status === 'signed-out'
 }
 
 export interface RunOptions {
@@ -45,6 +52,8 @@ export interface RunOptions {
   /** A PDF to go with the prompt. This call leaves no record on disk, so it cannot be continued. */
   pdf?: Buffer
   cwd: string
+  /** Whose account to use, if it is not the owner's. */
+  home?: string
   signal: AbortSignal
 }
 
@@ -73,7 +82,7 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
     let resetsAt: number | undefined
     let stderr = ''
     let rest = ''
-    const p = spawn(claudeCommand(), args, { env: claudeEnv(), cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+    const p = spawn(claudeCommand(), args, { env: claudeEnv(process.env, o.home), cwd: o.cwd, stdio: ['pipe', 'pipe', 'pipe'] })
 
     const onLine = (line: string) => {
       let m

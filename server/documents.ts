@@ -45,13 +45,13 @@ export const isPdf = (data: Buffer) => data.subarray(0, 1024).includes('%PDF-')
 
 /** One call per PDF. It has no tools, and sees neither the workbook nor the other PDFs. */
 async function readOne(pdf: Pdf, o: ReadOptions): Promise<Doc | Failed> {
-  const res = await runClaude({ prompt: `The person wants this: ${JSON.stringify(o.wish)}\nTranscribe the PDF.`, pdf: pdf.data, system: SYSTEM, model: o.model, cwd: o.cwd, signal: o.signal })
+  const res = await runClaude({ prompt: `The person wants this: ${JSON.stringify(o.wish)}\nTranscribe the PDF.`, pdf: pdf.data, system: SYSTEM, model: o.model, cwd: o.cwd, home: o.home, signal: o.signal })
   if ('error' in res) return { file: pdf.file, why: res.error }
   // Many bank PDFs are encrypted and still open without a password, so this only explains a failure.
   return readReading(pdf.file, res.text) ?? { file: pdf.file, why: pdf.data.includes('/Encrypt') ? 'It is protected by a password.' : 'It could not be read.' }
 }
 
-interface ReadOptions { wish: string; model: string; cwd: string; signal: AbortSignal }
+interface ReadOptions { wish: string; model: string; cwd: string; home?: string; signal: AbortSignal }
 
 /** Reads every PDF, a few at a time, and keeps their order. */
 export async function readPdfs(pdfs: Pdf[], o: ReadOptions): Promise<{ docs: Doc[]; failed: Failed[] }> {

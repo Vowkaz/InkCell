@@ -5,13 +5,14 @@ import { perform } from './agent.ts'
 import { chartName } from './chart-xml.ts'
 import { type Pdf, readPdfs } from './documents.ts'
 import { UserError } from './errors.ts'
+import type { OwnClaude } from './own-claude.ts'
 import type { Store } from './store.ts'
 import { Workbook } from './workbook.ts'
 
 export { UserError }
 
-interface Turn extends TurnState { by?: string; abort: AbortController; done: Promise<void> }
-interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void>; waiting: Waiting | null; people: Map<string, Person>; leaving: Map<string, NodeJS.Timeout> }
+interface Turn { phase: TurnState['phase']; chat: string | null; by?: string; abort: AbortController; done: Promise<void> }
+interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Map<(e: ServerEvent) => void, Viewer>; waiting: Map<string | null, Waiting>; people: Map<string, Person>; leaving: Map<string, NodeJS.Timeout> }
 /** How long an agent stays among the people after a change. It has no connection that says when it left. */
 const AGENT_STAYS = 60_000
 /** What a tab says of itself. `tab` and `key` are secrets: others only see what `Person` has. */
@@ -21,7 +22,11 @@ export interface Visitor { tab: string; key: string; name: string
 /** What was read from PDFs, kept in memory until it is in the workbook. The PDFs themselves are not kept. */
 interface Waiting { docs: Doc[]; failed: number; ask: Ask }
 
-export interface Ask { text: string; model: string; web: boolean; selection?: { tab: string; range: Rect }; by?: Author }
+export interface Ask { text: string; model: string; web: boolean; selection?: { tab: string; range: Rect }; by?: Author
+  /** The account that the request uses, if it is not the one of this computer, and whose conversation it stays in. */
+  own?: OwnClaude }
+/** Which conversation someone sees: null for the owner's. With `old`, also what was asked before team mode. */
+export interface Viewer { chat: string | null; old?: boolean }
 
 const typed = (text: string): Raw => (text === '' ? null : /^(true|false)$/i.test(text) ? text.toLowerCase() === 'true' : text)
 
@@ -46,7 +51,7 @@ export class Books {
     if (!o) {
       const snap = this.store.snapshot(id)
       if (!snap) throw new UserError('This workbook does not exist.', 404)
-      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Set(), waiting: null, people: new Map(), leaving: new Map() }
+      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Map(), waiting: new Map(), people: new Map(), leaving: new Map() }
       this.open.set(id, o)
     }
     return o
@@ -61,16 +66,16 @@ export class Books {
     return o
   }
 
-  state(id: number): BookState {
-    const o = this.get(id)
+  state(id: number, chat: string | null = null, old = false): BookState {
+    const o = this.get(id), waiting = o.waiting.get(chat)
     const { name, updatedAt } = this.store.book(id)!
-    return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo().map(t => (t.tables ? { ...t, hidden: o.wb.hiddenRows(t.name) } : t)), messages: this.store.messages(id), revisions: this.store.revisions(id),
-      turn: o.turn && { phase: o.turn.phase },
-      waiting: o.waiting && { read: o.waiting.docs.length, failed: o.waiting.failed } }
+    return { id, name, updatedAt, version: o.version, tabs: o.wb.tabInfo().map(t => (t.tables ? { ...t, hidden: o.wb.hiddenRows(t.name) } : t)), messages: this.store.messages(id, chat, old), revisions: this.store.revisions(id),
+      turn: o.turn && { phase: o.turn.phase, ...(o.turn.chat !== chat && { other: true }) },
+      waiting: waiting ? { read: waiting.docs.length, failed: waiting.failed } : null }
   }
 
   /** A program can watch without saying who it is, and then nobody sees it. */
-  watch(id: number, fn: (e: ServerEvent) => void, who?: Visitor): () => void {
+  watch(id: number, fn: (e: ServerEvent) => void, who?: Visitor, viewer: Viewer = { chat: null }): () => void {
     const o = this.get(id)
     let me: Person | undefined
     if (who) {
@@ -80,8 +85,8 @@ export class Books {
       o.people.set(who.tab, me)
       if (!who.account) this.remember(who.tab, me)
     }
-    o.listeners.add(fn)
-    fn({ type: 'state', state: this.state(id) })
+    o.listeners.set(fn, viewer)
+    fn({ type: 'state', state: this.state(id, viewer.chat, viewer.old) })
     if (me) { fn({ type: 'you', n: me.n, id: me.id }); this.meet(o) } else fn({ type: 'people', people: [...o.people.values()] })
     return () => {
       o.listeners.delete(fn)
@@ -140,9 +145,9 @@ export class Books {
   stats(id: number, tab: string, x: Rect) { return this.get(id).wb.stats(tab, x) }
   snapshot(id: number): Snapshot { return this.get(id).wb.snapshot() }
 
-  create(name: string, snap: Snapshot, label: string, warnings: string[] = [], by?: Author) {
+  create(name: string, snap: Snapshot, label: string, warnings: string[] = [], by?: Author, chat?: string) {
     const id = this.store.createBook(name, snap, label, by)
-    if (warnings.length) this.store.addMessage(id, { role: 'claude', text: warnings.join('\n'), status: 'ok', revisionId: null })
+    if (warnings.length) this.store.addMessage(id, { role: 'claude', text: warnings.join('\n'), status: 'ok', revisionId: null, chat })
     return id
   }
 
@@ -252,8 +257,8 @@ export class Books {
 
   ask(id: number, ask: Ask) {
     const o = this.idle(id)
-    this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null, author: ask.by })
-    this.start(id, o, 'writing', ask.by, turn => this.run(id, o, turn, ask))
+    this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null, author: ask.by, chat: ask.own?.id })
+    this.start(id, o, 'writing', ask, turn => this.run(id, o, turn, ask))
     this.visit(o, ask.by, ask.selection)
   }
 
@@ -266,13 +271,13 @@ export class Books {
 
   /** Puts what is in PDFs into a workbook. If one cannot be read, it waits for the person to go on without it. */
   askPdfs(id: number, pdfs: Pdf[], ask: Ask) {
-    const o = this.idle(id)
-    o.waiting = null
-    this.store.addMessage(id, { role: 'user', text: `${ask.text}\n\n${pdfs.map(p => p.file).join('\n')}`, status: 'ok', revisionId: null, author: ask.by })
-    this.start(id, o, 'reading', ask.by, async turn => {
-      const { docs, failed } = await readPdfs(pdfs, { wish: ask.text, model: ask.model, cwd: this.cwd, signal: turn.abort.signal })
+    const o = this.idle(id), chat = ask.own?.id ?? null
+    o.waiting.delete(chat)
+    this.store.addMessage(id, { role: 'user', text: `${ask.text}\n\n${pdfs.map(p => p.file).join('\n')}`, status: 'ok', revisionId: null, author: ask.by, chat })
+    this.start(id, o, 'reading', ask, async turn => {
+      const { docs, failed } = await readPdfs(pdfs, { wish: ask.text, model: ask.model, cwd: this.cwd, home: ask.own?.home, signal: turn.abort.signal })
       if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled' })
-      if (docs.length) o.waiting = { docs, failed: failed.length, ask }
+      if (docs.length) o.waiting.set(chat, { docs, failed: failed.length, ask })
       if (!failed.length) return this.run(id, o, turn, ask)
       const why = failed.map(f => `Could not read ${f.file}: ${f.why.replaceAll('\n', ' ')}`)
       this.answer(id, o, { text: [...why, '', docs.length ? 'The other PDFs were read. Go on without these, or open all of them again.' : 'No PDF could be read, so there is nothing to build.'].join('\n'), status: 'error' })
@@ -280,14 +285,14 @@ export class Books {
   }
 
   /** Builds from the PDFs that were read, after some could not be or after a request that failed. */
-  goOn(id: number, by?: Author) {
-    const o = this.idle(id)
-    if (!o.waiting) throw new UserError('What was read from the PDFs is no longer here. Open them again.', 404)
-    this.ask(id, { ...o.waiting.ask, by })
+  goOn(id: number, by?: Author, own?: OwnClaude) {
+    const waiting = this.idle(id).waiting.get(own?.id ?? null)
+    if (!waiting) throw new UserError('What was read from the PDFs is no longer here. Open them again.', 404)
+    this.ask(id, { ...waiting.ask, by, own })
   }
 
-  private start(id: number, o: Open, phase: Turn['phase'], by: Author | undefined, work: (turn: Turn) => Promise<void>) {
-    const turn: Turn = { by: by?.id, abort: new AbortController(), phase, done: Promise.resolve() }
+  private start(id: number, o: Open, phase: Turn['phase'], ask: Ask, work: (turn: Turn) => Promise<void>) {
+    const turn: Turn = { by: ask.by?.id, chat: ask.own?.id ?? null, abort: new AbortController(), phase, done: Promise.resolve() }
     o.turn = turn
     turn.done = work(turn).catch(e => {
       console.error(e)
@@ -296,9 +301,29 @@ export class Books {
     this.publish(id)
   }
 
-  cancel(id: number) { this.get(id).turn?.abort.abort() }
+  /** With `only`, stops the request just if it is from that conversation. */
+  cancel(id: number, only?: string) {
+    const { turn } = this.get(id)
+    if (turn && only !== undefined && turn.chat !== only) throw new UserError('Only the owner of this InkCell can do that.', 403)
+    turn?.abort.abort()
+  }
+  /** Stops what guests asked and lets go of what was read for them, when the sharing ends. */
+  async cancelGuests() {
+    const turns = [...this.open.values()].flatMap(o => {
+      for (const chat of o.waiting.keys()) if (chat !== null) o.waiting.delete(chat)
+      return o.turn && o.turn.chat !== null ? [o.turn] : []
+    })
+    turns.forEach(t => t.abort.abort())
+    await Promise.all(turns.map(t => t.done))
+  }
+  /** Whose request is running, if any. */
+  asking(id: number) { return this.open.get(id)?.turn?.by }
   /** Stops what someone asked, when they lose their access. */
-  cancelBy(author: string) { for (const o of this.open.values()) if (o.turn?.by === author) o.turn.abort.abort() }
+  async cancelBy(author: string) {
+    const turns = [...this.open.values()].flatMap(o => (o.turn?.by === author ? [o.turn] : []))
+    turns.forEach(t => t.abort.abort())
+    await Promise.all(turns.map(t => t.done))
+  }
   settled(id: number) { return this.get(id).turn?.done ?? Promise.resolve() }
 
   async shutdown() {
@@ -309,24 +334,26 @@ export class Books {
 
   /** Works on a copy. The open workbook only changes once the result has been checked. */
   private async run(id: number, o: Open, turn: Turn, ask: Ask) {
+    const chat = ask.own?.id ?? null
     const res = await perform({
-      ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, signal: turn.abort.signal,
-      documents: o.waiting?.docs,
+      ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, home: ask.own?.home, signal: turn.abort.signal,
+      documents: o.waiting.get(chat)?.docs,
       onPhase: phase => { turn.phase = phase; this.send(o, { type: 'phase', phase }) },
     })
     const { web } = res
     if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled', web })
     if ('error' in res) return this.answer(id, o, { text: res.error, status: 'error', script: res.script, web })
     if (!res.snapshot) return this.answer(id, o, { text: res.reply, status: 'ok', script: res.script, web })
-    o.waiting = null
+    o.waiting.delete(chat)
     const revisionId = this.store.addRevision(id, 'claude', ask.text, res.changes, res.snapshot, ask.by)
     this.reload(id)
     this.answer(id, o, { text: 'Done.', status: 'ok', revisionId, steps: res.summary, script: res.script, web })
   }
 
   private answer(id: number, o: Open, m: { text: string; status: Message['status']; revisionId?: number; steps?: string[]; script?: string; web?: Finding[] }) {
+    const chat = o.turn?.chat
     o.turn = null
-    this.store.addMessage(id, { role: 'claude', revisionId: null, ...m })
+    this.store.addMessage(id, { role: 'claude', revisionId: null, chat, ...m })
     this.publish(id)
   }
 
@@ -339,8 +366,12 @@ export class Books {
   private publish(id: number) {
     const o = this.get(id)
     o.version = ++this.version
-    this.send(o, { type: 'state', state: this.state(id) })
+    const states = new Map<string | null, BookState>()
+    for (const [fn, { chat, old }] of o.listeners) {
+      if (!states.has(chat)) states.set(chat, this.state(id, chat, old))
+      fn({ type: 'state', state: states.get(chat)! })
+    }
   }
 
-  private send(o: Open, e: ServerEvent) { for (const fn of o.listeners) fn(e) }
+  private send(o: Open, e: ServerEvent) { for (const fn of o.listeners.keys()) fn(e) }
 }

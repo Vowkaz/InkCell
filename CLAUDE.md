@@ -64,6 +64,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/chart-write.ts`: cria e edita gráficos pedidos no chat. O Excel é rígido com a ordem dos elementos: use sempre `put`
 - `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
+- `server/own-claude.ts`: a conta do Claude de cada convidado e de cada pessoa da equipe
 - `server/share.ts`: a segunda porta, aberta só pelo botão `[ compartilhar ]`, com a chave do link e o cookie dos convidados. O que um convidado pode mudar está em `GUEST_WRITES`, em `server/app.ts`
 - `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. `docs/team.md` é o guia de quem instala
 - `server/access.ts`: quem pode ler, editar ou administrar cada planilha no modo equipe. `server/log.ts`: o registro de acessos, guardado por um ano
@@ -77,7 +78,9 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 ## Regras que não podem quebrar
 
 - **Assinatura, não API:** nunca use chave de API nem o SDK da Anthropic. `claudeEnv` tira `ANTHROPIC_*` do processo. Não use `--bare`, que ignora o login.
-- **O login é do Claude Code:** `server/login.ts` só abre `claude auth login`, mostra o link dele e repassa o código. Nada de OAuth próprio nem `claude setup-token`: a Anthropic não deixa um app guardar ou intermediar tokens. Só funciona no próprio computador (`isHere`), porque quem está na rede poderia trocar a conta.
+- **O login é do Claude Code:** `server/login.ts` só abre `claude auth login`, mostra o link dele e repassa o código. Nada de OAuth próprio nem `claude setup-token`: a Anthropic não deixa um app guardar ou intermediar tokens. A conta do dono só muda no próprio computador (`isHere`), porque quem está na rede poderia trocá-la.
+- **Cada convidado usa a própria conta do Claude, nunca a do dono:** a Anthropic proíbe atender outras pessoas com a assinatura de alguém. `server/own-claude.ts` dá a cada um uma pasta (`CLAUDE_CONFIG_DIR`), e `claudeEnv(…, home)` tira do processo tudo que é do dono e não abre o navegador deste computador, onde a conta do dono poderia responder. Toda chamada ao `claude` num pedido precisa repassar `home`. Os logins são apagados quando o link muda ou o compartilhamento acaba.
+- **Cada convidado tem a própria conversa:** `chat` na mensagem é o id do cookie dele, ou nulo na do dono. PDFs lidos também são separados. As revisões, com o texto do pedido, continuam visíveis a todos.
 - **O Claude que vê a planilha não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
 - **A busca na web é a única exceção, e roda separada:** `server/search.ts` abre outro `claude` só com `WebSearch`, que recebe as perguntas e nunca a planilha. Só com `Web` ligado no pedido, e uma rodada por pedido: uma segunda deixaria um texto da web mandar dados da planilha para fora.
 - **PDF é lido em chamada própria, sem ferramentas:** `server/documents.ts` manda um PDF por vez, sem a planilha e com `--no-session-persistence`, para não ficar cópia no disco. O app também não guarda o PDF. Pedido com PDFs nunca usa a web, mesmo com `Web` ligado: um PDF não pode mandar dados para fora numa busca. Linha malformada na leitura recusa o PDF inteiro, para nenhum valor sumir calado.
@@ -95,13 +98,14 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Nome de agente é etiqueta, não login:** fora do modo equipe, vem no cabeçalho `X-InkCell-Agent` e serve para o histórico, o aviso ao desfazer e o topo. Nunca use para dar permissão.
 - **Modo equipe exige identidade em toda rota `/api/`**, inclusive em `localhost`. As exceções estão em `NO_ACCOUNT`, e o que uma conta comum pode fazer, em `MEMBER_ROUTES` e, com o papel exigido na planilha, em `BOOK_ROUTES`, em `server/app.ts`. Rota nova nasce só da administração. O autor vem da conta, nunca do pedido.
 - **Só um comando na máquina liga ou desliga o modo equipe:** nunca crie uma rota para isso. O estado é lido do banco a cada pedido, porque o comando é outro processo. Cada mudança soma um em `era`, e nada que entrou antes dela continua valendo. O acesso é conferido de novo depois do corpo do pedido (`recheck`): rota que lê o envio por conta própria precisa chamar `by` depois de ler.
-- **Senha, convite, chave e sessão só ficam no banco como hash.** O que é secreto aparece uma vez, na resposta que o criou.
+- **Senha, convite, chave e sessão só ficam no banco como hash.** O que é secreto aparece uma vez, na resposta que o criou. As exceções são os links de compartilhar (`share` em `settings` e a tabela `links`): quem os criou precisa vê-los de novo, e eles são apagados ao desligar.
 - **Quem não tem acesso a uma planilha recebe a mesma resposta de uma que não existe.** Quem cria administra, a administração geral abre todas, e só ela apaga. "Toda a equipe" não inclui agentes, e um agente nunca administra: um texto que ele lê poderia mandá-lo abrir a planilha a outros.
 - **O registro de acessos nunca guarda** senhas, chaves, conteúdo de células nem o nome digitado numa entrada que falhou, se não for o de uma conta: há quem digite a senha no campo errado.
 - **O modo equipe recusa outros computadores sem HTTPS** (`isExposed`). O código do convite vai depois do `#`, que o navegador não manda ao servidor.
 - **A tela só esconde o que a conta não pode fazer:** quem decide é sempre o servidor. O papel chega pelo evento `role` e muda com a planilha aberta.
-- **No modo equipe, só a administração usa o Claude**, até que os termos da Anthropic sejam conferidos.
-- **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. Claude, conta, apagar planilha e compartilhar são só do dono. Compartilhar nunca liga sozinho, nem depois de reiniciar.
+- **No modo equipe, cada pessoa usa a própria conta do Claude**, a administração também, e tem a própria conversa (`account-N`). A administração vê ainda a conversa de antes do modo equipe. Agente não pede nada (`PEOPLE_ONLY`). Quem perde a edição tem o pedido parado, e conta cancelada tem o login do Claude apagado.
+- **O link de uma planilha é de quem a administra** (`links`, em `server/access.ts`): dá leitura ou edição só daquela, cria conta para quem não tem e nunca diminui um acesso. Remover o link não tira quem já entrou. O código vai depois do `#`.
+- **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. A conta do dono, apagar planilha e compartilhar são só do dono. Compartilhar só liga pelo botão. Depois de ligado, volta com o mesmo link quando o app reinicia, até o dono desligar; mudar o modo equipe também encerra de vez.
 
 ## Interface
 
