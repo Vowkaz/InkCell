@@ -7,6 +7,7 @@ const messages = [
   'Claude asked for a web search too late, after writing the script. Send the request again.\n\nNo changes were kept.', 'This needs the web. Turn on Web and send it again.\n\nNo changes were kept.',
   'The result still was not right after 4 tries.', 'This workbook does not exist.', 'Your Claude subscription limit has been reached. It resets at 12/23/2026, 5:00:00 PM.',
   'Claude Code is signed out. Run `claude` in a terminal, sign in with /login, then try again.', 'Claude Code is signed out. Sign in, then try again.',
+  'Only the owner of this InkCell can do that.', 'This link no longer works. Ask for a new one.', 'Sharing only works on the computer that runs InkCell.', 'Someone changed the workbook just now, so nothing was undone. Look at it and try again.',
   'Signing in only works on the computer that runs InkCell.', 'Claude Code did not give a sign-in link. Update it, or run `claude` in a terminal and sign in with /login.',
   'That code did not work. Sign in again to get a new one.', 'This sign-in is over. Start again.', 'Could not sign out. Run `claude auth logout` in a terminal.', 'That is not a sign-in code. Copy it again from the Claude page.', 'Claude stopped with an error: exit code 1',
   '"Big" is too large. The limit is 100000 rows and 500 columns.', '1 formula could not be calculated here and shows an error. Ask Claude to rewrite it.',

@@ -38,6 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/Vowkaz/InkCell/main/install.sh | IN
 - **Charts:** the charts of an `.xlsx` show on the sheet, follow the data and go back to the exported file as Excel charts. Ask Claude for new ones or for changes, and move, resize or delete them by hand.
 - **PDFs:** turn up to 20 at a time into a new workbook, or into new rows of one you have. When it builds a new workbook, you also get a list of what to check.
 - **Web search:** off until you turn on **Web** for a request. You see the questions and the sources.
+- **Several people at once:** see who has the workbook open, where they are and who changed what. A button makes a link to invite them.
 - **Undo:** every change goes into the history, yours or Claude's. It keeps the last 200 versions.
 - **Files:** opens and exports `.xlsx` and `.csv`. Images, macros and merged cells are not kept.
 
@@ -59,7 +60,7 @@ The Claude that reads your workbook has no tools: it can only answer with text. 
 - With **Web** on, the search questions also leave your computer, and they can mention what is in your cells.
 - Claude Code keeps its own local record of the conversations, including the values read from PDFs, but not the PDFs themselves.
 
-**There is no sign-in.** The app only answers your own computer, but any program running on it can read, change and delete your workbooks.
+**There is no sign-in.** Unless you share it, the app only answers your own computer, but any program running on it can read, change and delete your workbooks.
 
 ## Manage the service
 
@@ -77,11 +78,30 @@ On Linux with systemd:
 
 An agent that runs commands on the same computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules.
 
+## Edit with other people
+
+Click **Share** at the bottom of the page, on the computer that runs InkCell, and send the link or show the QR code. There is nothing to configure. Each person picks a name, and you see each other's selection and changes live.
+
+- **Who has the link** sees and edits all your workbooks, including the conversations. They cannot delete a workbook, use your Claude account or send requests to Claude.
+- **It ends** when you click **Stop sharing** or InkCell closes. **New link** cuts off everyone who used the old one.
+- **If two people edit the same cell,** the last edit stays and the other one is in the history. Undoing other people's changes asks first.
+- **If the link does not open,** allow the port it shows (4681, one above the port of the app) in the firewall of this computer.
+
+### Over the internet
+
+The link works on your own network, and the connection is not encrypted. For someone elsewhere, use [Tailscale](https://tailscale.com/download), which encrypts it and needs no open port on your router:
+
+1. Install Tailscale on this computer and sign in.
+2. The other person does the same, and you [share this computer with them](https://tailscale.com/kb/1084/sharing) in the Tailscale admin console.
+3. Open **Share** and choose **Anywhere, with Tailscale**.
+
 ## Use it from your phone
+
+**With a link:** use **Share**, above, and scan the QR code. To ask Claude from the phone too, use one of the ways below.
 
 **With a USB cable (Android):** the app stays closed to the network. Run `adb reverse tcp:4680 tcp:4680` and open http://localhost:4680 on the phone.
 
-**Over your network:** stop the service, go to the folder of the code and run this with your computer's address:
+**Over your network, with full access:** stop the service, go to the folder of the code and run this with your computer's address:
 
 ```sh
 INKCELL_HOST=0.0.0.0 INKCELL_ALLOWED_HOSTS=192.168.0.10 npm start
@@ -93,7 +113,7 @@ The connection is not encrypted, and anyone who reaches the port can use your wo
 
 | Variable | What it changes | Default |
 | --- | --- | --- |
-| `PORT` | Port of the app | `4680` |
+| `PORT` | Port of the app. Sharing uses the next one | `4680` |
 | `INKCELL_DATA` | Folder of the workbooks | `~/.local/share/inkcell` |
 | `INKCELL_CLAUDE_BIN` | The `claude` command to run | `claude` |
 | `INKCELL_HOST` | Address the server listens on | `127.0.0.1` |

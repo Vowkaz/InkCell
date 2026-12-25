@@ -8,7 +8,7 @@ const host = process.env.INKCELL_HOST || '127.0.0.1'
 const everywhere = ['0.0.0.0', '::'].includes(host)
 const allowed = (process.env.INKCELL_ALLOWED_HOSTS ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 if (!everywhere) allowed.push(host.includes(':') ? `[${host}]` : host.toLowerCase())
-const { app } = await buildApp(dataDir(homedir(), process.env), allowed)
+const { app } = await buildApp(dataDir(homedir(), process.env), allowed, port ? port + 1 : 0)
 await app.listen({ host, port })
 const local = ['127.0.0.1', 'localhost', '::1'].includes(host)
 console.log(`InkCell is running at http://${local || everywhere ? 'localhost' : allowed.at(-1)}:${port}`)

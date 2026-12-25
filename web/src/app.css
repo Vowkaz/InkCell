@@ -47,6 +47,23 @@
 
 .name { min-width: 0; padding: var(--space-1) var(--space-2); border: 1px solid transparent; border-radius: var(--radius-1); background: transparent; font: 650 16px/22px var(--font-mono); text-overflow: ellipsis; field-sizing: content; max-width: 40vw; }
 .name:hover { border-color: var(--edge); }
+.people { display: flex; flex: 0 1 auto; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
+.person { max-width: 18ch; padding: 3px var(--space-1); border: 0; background: var(--person); color: var(--on-carbon); font: 550 13px/18px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.person:focus-visible { outline-offset: -2px; outline-color: var(--on-carbon); }
+.person:not(:disabled):hover { text-decoration: underline; }
+[data-person="1"] { --person: var(--person-1); }
+[data-person="2"] { --person: var(--person-2); }
+[data-person="3"] { --person: var(--person-3); }
+[data-person="4"] { --person: var(--person-4); }
+[data-person="5"] { --person: var(--person-5); }
+[data-person="6"] { --person: var(--person-6); }
+/* Where someone else is. It lets every click through to the cells. */
+.other { position: absolute; top: 0; left: 0; z-index: 1; border: 2px solid var(--person); pointer-events: none; }
+.other span { position: absolute; left: -2px; bottom: 100%; max-width: 18ch; padding: 0 4px; background: var(--person); color: var(--on-carbon); font: 550 13px/18px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The first row has the column letters right above it. */
+.other.low span { top: 100%; bottom: auto; }
+.asker { margin: 0; color: var(--ink-soft); font: 550 13px/18px var(--font-mono); }
+.settings .mine { max-width: 32ch; }
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -131,6 +148,13 @@ dialog .frompdf p { margin: 0; color: var(--ink-soft); font: 400 13px/18px var(-
 .checks label:has(:focus-visible) { outline: 2px solid var(--carbon); outline-offset: -2px; }
 .checks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checks small { color: var(--ink-soft); font: inherit; }
+.where { display: block; margin-bottom: var(--space-3); }
+.sharelink { display: flex; align-items: end; gap: var(--space-2); }
+.sharelink .field { min-width: 0; font: 400 13px/18px var(--font-mono); }
+.qr { display: block; width: min(200px, 100%); margin: var(--space-2) auto; background: var(--qr-paper); fill: var(--qr-ink); }
+.chat .foot .hint { margin: 0; }
+.hint { color: var(--ink-soft); font: 400 13px/18px var(--font-mono); }
+dialog .body .hint { margin: var(--space-2) 0 var(--space-4); }
 dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .versions { margin: 0; padding: 0; list-style: none; }
 .versions li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--rule); }
@@ -145,6 +169,9 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
   .shell { height: 100dvh; }
   .topbar { padding: 0 var(--space-1); gap: 0; }
   .topbar .end { gap: 0; }
+  /* The first letter of each, and more than two scroll. */
+  .people { flex: none; max-width: 68px; margin: 0 var(--space-1); }
+  .person { min-width: 30px; min-height: 32px; text-align: center; }
   .name { font-size: 16px; min-height: 32px; }
   .menu a, .menu button, .menu .lang { min-height: 36px; display: flex; align-items: center; }
   .formula { height: 36px; }

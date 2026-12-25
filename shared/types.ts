@@ -99,6 +99,11 @@ export interface Snapshot {
   nextChart?: number
 }
 
+/** Who did something. The id is the same in every tab of a browser, and says nothing about the secret it comes from. */
+export interface Author { id: string; name: string }
+/** Someone with the workbook open, one for each tab of a browser. `n` is the lowest number free, and gives the colour. Without a chosen name, it is `Guest n`. */
+export interface Person extends Author { n: number; at?: { tab: string; range: Rect } }
+
 export interface Revision {
   id: number
   kind: 'import' | 'claude' | 'manual' | 'undo'
@@ -106,6 +111,8 @@ export interface Revision {
   /** Cells written, then cells whose result changed because of them. */
   changes: Change[]
   createdAt: number
+  /** For a request, the person who asked. Null when the app does not know, as in old workbooks. */
+  author: Author | null
 }
 
 /** What a web search brought back for one question. */
@@ -140,6 +147,7 @@ export interface Message {
   /** What was looked up on the web for this answer. */
   web: Finding[] | null
   createdAt: number
+  author: Author | null
 }
 
 export interface BookInfo { id: number; name: string; updatedAt: number }
@@ -160,3 +168,12 @@ export interface TurnState { phase: Phase }
 export type ServerEvent =
   | { type: 'state'; state: BookState }
   | { type: 'phase'; phase: Phase }
+  /** Which of the people is this tab. */
+  | { type: 'you'; n: number; id: string }
+  | { type: 'people'; people: Person[] }
+  /** The workbook was deleted. */
+  | { type: 'gone' }
+
+/** Where another device can reach this computer. */
+export interface Address { ip: string; kind: 'network' | 'tailscale' }
+export type ShareState = { on: false } | { on: true; port: number; key: string; addresses: Address[] }
