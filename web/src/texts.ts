@@ -172,6 +172,10 @@ const en = {
   loginFailed: 'The sign-in did not finish. Start again.',
   checkAgain: 'Check again',
   server: {
+    adminsAll: 'Administrators can already open every workbook.',
+    readOnly: 'You can only read this workbook.',
+    managerOnly: 'Only who manages this workbook can do that.',
+    peopleManage: 'Only a person can manage a workbook.',
     signInFirst: 'Sign in to InkCell first.',
     adminOnly: 'Only an administrator can do that.',
     wrongLogin: 'The name or the password is wrong.',
@@ -456,6 +460,10 @@ const pt: Texts = {
   loginFailed: 'O login não terminou. Comece de novo.',
   checkAgain: 'Olhar de novo',
   server: {
+    adminsAll: 'A administração já pode abrir todas as planilhas.',
+    readOnly: 'Você só pode ler esta planilha.',
+    managerOnly: 'Só quem administra esta planilha pode fazer isso.',
+    peopleManage: 'Só uma pessoa pode administrar uma planilha.',
     signInFirst: 'Entre no InkCell primeiro.',
     adminOnly: 'Só a administração pode fazer isso.',
     wrongLogin: 'O nome ou a senha está errado.',
@@ -739,6 +747,10 @@ const zh: Texts = {
   loginFailed: '登录未完成，请重新开始。',
   checkAgain: '再看一眼',
   server: {
+    adminsAll: '管理员本来就能打开所有表格。',
+    readOnly: '你只能查看这个表格。',
+    managerOnly: '只有这个表格的管理者可以这样做。',
+    peopleManage: '只有个人才能管理表格。',
     signInFirst: '请先登录 InkCell。',
     adminOnly: '只有管理员可以这样做。',
     wrongLogin: '名字或密码不对。',
@@ -1022,6 +1034,10 @@ const ru: Texts = {
   loginFailed: 'Вход не завершён. Начните заново.',
   checkAgain: 'Проверить ещё раз',
   server: {
+    adminsAll: 'Администраторы и так могут открыть любую таблицу.',
+    readOnly: 'Эту таблицу вам можно только читать.',
+    managerOnly: 'Это может сделать только тот, кто управляет этой таблицей.',
+    peopleManage: 'Управлять таблицей может только человек.',
     signInFirst: 'Сначала войдите в InkCell.',
     adminOnly: 'Это может сделать только администратор.',
     wrongLogin: 'Неверное имя или пароль.',
@@ -1305,6 +1321,10 @@ const ja: Texts = {
   loginFailed: 'ログインが完了しませんでした。もう一度始めてください。',
   checkAgain: 'もう一度確認',
   server: {
+    adminsAll: '管理者はすでにすべてのシートを開けます。',
+    readOnly: 'このシートは閲覧のみできます。',
+    managerOnly: 'この操作ができるのは、このシートの管理者だけです。',
+    peopleManage: 'シートを管理できるのは個人だけです。',
     signInFirst: '先に InkCell にログインしてください。',
     adminOnly: 'この操作ができるのは管理者だけです。',
     wrongLogin: '名前かパスワードが違います。',
@@ -1427,6 +1447,10 @@ type Rule = [RegExp, (t: Texts['server'], ...found: string[]) => string]
 const ranges = (t: Texts['server'], at: string) => at.replace(/ and (\d+) more ranges$/, (_, n) => t.moreRanges(n))
 /** The server writes and stores English. These are its fixed messages. */
 const rules: Rule[] = [
+  [/^Administrators can already open every workbook\.$/, t => t.adminsAll],
+  [/^You can only read this workbook\.$/, t => t.readOnly],
+  [/^Only who manages this workbook can do that\.$/, t => t.managerOnly],
+  [/^Only a person can manage a workbook\.$/, t => t.peopleManage],
   [/^Sign in to InkCell first\.$/, t => t.signInFirst],
   [/^Only an administrator can do that\.$/, t => t.adminOnly],
   [/^The name or the password is wrong\.$/, t => t.wrongLogin],

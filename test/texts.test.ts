@@ -2,6 +2,10 @@ import { expect, it } from 'vitest'
 import { type Lang, texts, translate } from '../web/src/texts.ts'
 
 const messages = [
+  'Administrators can already open every workbook.',
+  'You can only read this workbook.',
+  'Only who manages this workbook can do that.',
+  'Only a person can manage a workbook.',
   'Sign in to InkCell first.',
   'Only an administrator can do that.',
   'The name or the password is wrong.',

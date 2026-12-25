@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import type { Account, Author } from '../shared/types.ts'
 import { UserError } from './errors.ts'
+import type { Log } from './log.ts'
 
 const HOUR = 3_600_000
 const INVITE_LASTS = 72 * HOUR, SESSION_LASTS = 30 * 24 * HOUR
@@ -40,7 +41,7 @@ interface Row { id: number; name: string; kind: 'person' | 'agent'; admin: numbe
 export class Accounts {
   private tries = new Map<string, { n: number; until: number }>()
 
-  constructor(private db: Database.Database) {
+  constructor(private db: Database.Database, private log: Log) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
@@ -63,6 +64,7 @@ export class Accounts {
         const old = this.find(name)
         if (old?.kind === 'agent') throw new UserError('There is already an account with that name.', 409)
         const id = old?.id ?? this.insert(name, 'person', true)
+        this.log.add(old ? 'account-renewed' : 'account-added', { subject: this.row(id).name, role: 'manage' })
         // One invited before and never in may be a name typed wrong.
         this.db.prepare('DELETE FROM invites WHERE account IN (SELECT id FROM accounts WHERE admin = 1)').run()
         this.db.prepare('UPDATE accounts SET admin = (id = ?) WHERE admin = 1 OR id = ?').run(id, id)
@@ -79,12 +81,14 @@ export class Accounts {
     this.db.prepare("INSERT INTO settings (key, value) VALUES ('era', '1') ON CONFLICT (key) DO UPDATE SET value = value + 1").run()
     this.db.prepare("INSERT INTO settings (key, value) VALUES ('team', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(value)
     this.db.prepare('DELETE FROM sessions').run()
+    this.log.add(`team-${value}`)
   }
 
   /** A new invitation by name, for the command on the computer. */
   inviteByName(name: string): string {
     const row = this.find(name)
     if (row?.kind !== 'person') throw new UserError('This account does not exist.', 404)
+    this.log.add('account-renewed', { subject: row.name })
     return this.invite(row.id)
   }
 
@@ -93,6 +97,7 @@ export class Accounts {
     return (this.db.prepare('SELECT count(*) AS n FROM accounts WHERE admin = 1 AND secret IS NOT NULL AND cancelled IS NULL AND id <> ?').get(but) as { n: number }).n
   }
   private find(name: string) { return this.db.prepare('SELECT * FROM accounts WHERE key = ?').get(keyOf(name)) as Row | undefined }
+  get(id: number): Account { return this.view(this.row(id)) }
   private row(id: number): Row {
     const row = this.db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as Row | undefined
     if (!row) throw new UserError('This account does not exist.', 404)
@@ -132,6 +137,7 @@ export class Accounts {
       this.db.prepare('UPDATE accounts SET cancelled = ?, secret = NULL WHERE id = ?').run(Date.now(), id)
       this.db.prepare('DELETE FROM sessions WHERE account = ?').run(id)
       this.db.prepare('DELETE FROM invites WHERE account = ?').run(id)
+      this.db.prepare('DELETE FROM grants WHERE account = ?').run(id)
     })()
   }
 
@@ -145,26 +151,30 @@ export class Accounts {
       if (!used) throw dead()
       this.db.prepare('UPDATE accounts SET secret = ?, cancelled = NULL WHERE id = ?').run(sealed, used.account)
       this.db.prepare('DELETE FROM sessions WHERE account = ?').run(used.account)
+      this.log.add('joined', { who: this.row(used.account) })
       return this.session(used.account)
     })()
   }
 
   async signIn(name: string, password: string, address: string): Promise<string> {
     const row = await this.check(name, password, address, 'enter')
-    if (!row) throw new UserError('The name or the password is wrong.', 401)
+    // Only the name of an account: people type passwords in the wrong box.
+    if (!row) { this.log.add('sign-in-failed', { who: this.find(name), address }); throw new UserError('The name or the password is wrong.', 401) }
+    this.log.add('signed-in', { who: row })
     return this.session(row.id)
   }
 
   /** Ends every other session of the account. */
   async changePassword(me: Account, old: string, password: string, address: string, token: string) {
     const row = await this.check(me.name, old, address, 'change')
-    if (!row) throw new UserError('The current password is wrong.', 403)
+    if (!row) { this.log.add('sign-in-failed', { who: me, address }); throw new UserError('The current password is wrong.', 403) }
     const sealed = await this.newPassword(password)
     this.db.transaction(() => {
       // Something else may have changed it, or cancelled the account, in the meantime.
       if (!this.db.prepare('UPDATE accounts SET secret = ? WHERE id = ? AND secret = ?').run(sealed, me.id, row.secret).changes) throw new UserError('The current password is wrong.', 403)
       this.db.prepare('DELETE FROM sessions WHERE account = ? AND hash <> ?').run(me.id, digest(token))
       this.db.prepare('DELETE FROM invites WHERE account = ?').run(me.id)
+      this.log.add('password-changed', { who: me })
     })()
   }
 
@@ -198,7 +208,7 @@ export class Accounts {
     this.db.prepare('INSERT INTO sessions (hash, account, expires) VALUES (?, ?, ?)').run(digest(token), account, Date.now() + SESSION_LASTS)
     return token
   }
-  signOut(token: string) { this.db.prepare('DELETE FROM sessions WHERE hash = ?').run(digest(token)) }
+  signOut(token: string): boolean { return !!this.db.prepare('DELETE FROM sessions WHERE hash = ?').run(digest(token)).changes }
 
   bySession(token: string): Account | null {
     const row = this.db.prepare('SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.hash = ? AND s.expires > ? AND a.cancelled IS NULL').get(digest(token), Date.now()) as Row | undefined

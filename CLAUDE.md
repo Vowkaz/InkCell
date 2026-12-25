@@ -65,7 +65,8 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/share.ts`: a segunda porta, aberta só pelo botão `[ compartilhar ]`, com a chave do link e o cookie dos convidados. O que um convidado pode mudar está em `GUEST_WRITES`, em `server/app.ts`
-- `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. As telas e as permissões por planilha ainda não existem
+- `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. As telas ainda não existem
+- `server/access.ts`: quem pode ler, editar ou administrar cada planilha no modo equipe. `server/log.ts`: o registro de acessos, guardado por um ano
 - `web/src/me.ts`: o nome e os códigos desta aba e deste navegador. `People.vue` mostra os outros no topo, e `Grid.vue`, a seleção deles
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
@@ -91,9 +92,11 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Várias pessoas, uma planilha só:** o servidor recebe as edições em ordem e avisa todos pelos eventos. Na mesma célula vale a última. Nada de CRDT: não há cópias para juntar.
 - **Os códigos da aba e do navegador são segredos:** os outros só recebem nome, número e o id derivado (`Person`). A presença fica só na memória; o autor vai na revisão e na mensagem.
 - **Nome de agente é etiqueta, não login:** fora do modo equipe, vem no cabeçalho `X-InkCell-Agent` e serve para o histórico, o aviso ao desfazer e o topo. Nunca use para dar permissão.
-- **Modo equipe exige identidade em toda rota `/api/`**, inclusive em `localhost`. As exceções estão em `NO_ACCOUNT`, e o que uma conta comum pode fazer, em `MEMBER_ROUTES`, em `server/app.ts`. Rota nova nasce só da administração. O autor vem da conta, nunca do pedido.
+- **Modo equipe exige identidade em toda rota `/api/`**, inclusive em `localhost`. As exceções estão em `NO_ACCOUNT`, e o que uma conta comum pode fazer, em `MEMBER_ROUTES` e, com o papel exigido na planilha, em `BOOK_ROUTES`, em `server/app.ts`. Rota nova nasce só da administração. O autor vem da conta, nunca do pedido.
 - **Só um comando na máquina liga ou desliga o modo equipe:** nunca crie uma rota para isso. O estado é lido do banco a cada pedido, porque o comando é outro processo. Cada mudança soma um em `era`, e nada que entrou antes dela continua valendo. O acesso é conferido de novo depois do corpo do pedido (`recheck`): rota que lê o envio por conta própria precisa chamar `by` depois de ler.
 - **Senha, convite, chave e sessão só ficam no banco como hash.** O que é secreto aparece uma vez, na resposta que o criou.
+- **Quem não tem acesso a uma planilha recebe a mesma resposta de uma que não existe.** Quem cria administra, a administração geral abre todas, e só ela apaga. "Toda a equipe" não inclui agentes, e um agente nunca administra: um texto que ele lê poderia mandá-lo abrir a planilha a outros.
+- **O registro de acessos nunca guarda** senhas, chaves, conteúdo de células nem o nome digitado numa entrada que falhou, se não for o de uma conta: há quem digite a senha no campo errado.
 - **No modo equipe, só a administração usa o Claude**, até que os termos da Anthropic sejam conferidos.
 - **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. Claude, conta, apagar planilha e compartilhar são só do dono. Compartilhar nunca liga sozinho, nem depois de reiniciar.
 
