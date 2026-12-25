@@ -10,7 +10,9 @@ import { Workbook } from './workbook.ts'
 export class UserError extends Error { constructor(message: string, readonly status = 400) { super(message) } }
 
 interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
-interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void>; waiting: Waiting | null; people: Map<string, Person> }
+interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void>; waiting: Waiting | null; people: Map<string, Person>; leaving: Map<string, NodeJS.Timeout> }
+/** How long an agent stays among the people after a change. It has no connection that says when it left. */
+const AGENT_STAYS = 60_000
 /** What a tab says of itself. `tab` and `key` are secrets: others only see what `Person` has. */
 export interface Visitor { tab: string; key: string; name: string }
 /** What was read from PDFs, kept in memory until it is in the workbook. The PDFs themselves are not kept. */
@@ -41,7 +43,7 @@ export class Books {
     if (!o) {
       const snap = this.store.snapshot(id)
       if (!snap) throw new UserError('This workbook does not exist.', 404)
-      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Set(), waiting: null, people: new Map() }
+      o = { wb: new Workbook(snap), version: ++this.version, turn: null, listeners: new Set(), waiting: null, people: new Map(), leaving: new Map() }
       this.open.set(id, o)
     }
     return o
@@ -70,8 +72,7 @@ export class Books {
     let me: Person | undefined
     if (who) {
       // The same tab, back before the old connection was given up.
-      let n = o.people.get(who.tab)?.n ?? 1
-      if (!o.people.has(who.tab)) { const taken = new Set([...o.people.values()].map(p => p.n)); while (taken.has(n)) n++ }
+      const n = this.number(o, who.tab)
       me = { n, id: createHash('sha256').update(who.key).digest('hex').slice(0, 12), name: who.name || `Guest ${n}` }
       o.people.set(who.tab, me)
       this.remember(who.tab, me)
@@ -83,6 +84,30 @@ export class Books {
       o.listeners.delete(fn)
       if (who && o.people.get(who.tab) === me) { o.people.delete(who.tab); this.meet(o) }
     }
+  }
+
+  /** The number of someone who is here, or the lowest one free. */
+  private number(o: Open, key: string): number {
+    const old = o.people.get(key)?.n
+    if (old) return old
+    const taken = new Set([...o.people.values()].map(p => p.n))
+    let n = 1
+    while (taken.has(n)) n++
+    return n
+  }
+
+  /** The same name is always the same agent, also after the app restarts. */
+  agent(name: string): Author { return { id: createHash('sha256').update(`agent\n${name}`).digest('hex').slice(0, 12), name, agent: true } }
+
+  /** Shows an agent where it just made a change, for a while. */
+  private visit(o: Open, by: Author | undefined, at?: Person['at']) {
+    if (!by?.agent) return
+    // No secret of a tab has a colon.
+    const key = `agent:${by.id}`
+    o.people.set(key, { n: this.number(o, key), ...by, at: at ?? o.people.get(key)?.at })
+    clearTimeout(o.leaving.get(key))
+    o.leaving.set(key, setTimeout(() => { o.people.delete(key); o.leaving.delete(key); this.meet(o) }, AGENT_STAYS).unref())
+    this.meet(o)
   }
 
   /** Where someone is, and their name now. */
@@ -203,6 +228,8 @@ export class Books {
     if (!changes.length && !always) return
     this.store.addRevision(id, 'manual', label, changes, o.wb.snapshot(), by)
     this.publish(id)
+    const x = changes[0]
+    this.visit(o, by, x && { tab: x.tab, range: { r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2 } })
   }
 
   /** Puts the workbook back to how it was just before a revision. This is a revision too, so it can be undone.
@@ -217,12 +244,14 @@ export class Books {
     this.store.addRevision(id, 'undo', `Undid: ${target.label}`, [], snap, by)
     this.reload(id)
     this.publish(id)
+    this.visit(this.get(id), by)
   }
 
   ask(id: number, ask: Ask) {
     const o = this.idle(id)
     this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null, author: ask.by })
     this.start(id, o, 'writing', turn => this.run(id, o, turn, ask))
+    this.visit(o, ask.by, ask.selection)
   }
 
   /** Makes a workbook out of PDFs. */

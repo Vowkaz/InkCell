@@ -33,6 +33,11 @@ const AskBody = z.object({
 const PersonName = z.string().max(200).transform(s => s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40).trim())
 const Secret = z.string().regex(/^[\w-]{16,64}$/)
 const Watcher = z.object({ tab: Secret, key: Secret, name: PersonName.default('') })
+/** Node reads headers as Latin-1, and most programs send UTF-8. */
+function headerText(raw: string | string[] | undefined): string {
+  const text = [raw ?? ''].flat()[0] ?? '', utf8 = Buffer.from(text, 'latin1').toString()
+  return utf8.includes('\ufffd') ? text : utf8
+}
 /** A tab that says nothing for this long lost its connection without closing it, as a phone does out of range. */
 const SILENCE = 100_000
 
@@ -80,8 +85,13 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   const store = new Store(join(resolve(dataDir), 'inkcell.db'))
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
   const books = new Books(store, cwd)
-  /** The person behind a request, if its tab said who it is. */
-  const by = (req: FastifyRequest) => books.author(req.headers['x-inkcell-tab'])
+  /** The person behind a request, if its tab said who it is, or the agent, if it gave its name. */
+  const by = (req: FastifyRequest) => {
+    const tab = books.author(req.headers['x-inkcell-tab'])
+    if (tab) return tab
+    const name = PersonName.parse(headerText(req.headers['x-inkcell-agent']).slice(0, 200))
+    return name ? books.agent(name) : undefined
+  }
   const signIn = new SignIn(cwd)
   const share = new Share((req, res) => app.routing(req, res), sharePort)
   const isGuest = (req: FastifyRequest) => share.isGuest(req.raw)

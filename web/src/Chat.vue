@@ -97,7 +97,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
     </header>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
       <section v-for="x in turns" :key="x.key" class="request">
-        <p v-if="x.asked?.author && x.asked.author.id !== myId" class="asker">{{ personName(x.asked.author.name) }}</p>
+        <p v-if="x.asked?.author && x.asked.author.id !== myId" class="asker">{{ personName(x.asked.author) }}</p>
         <p v-if="x.asked" class="asked">{{ x.asked.text }}</p>
         <div v-if="isLive(x)" class="working">
           <AsciiScene :scene="scenes[state.turn!.phase]" :size="5" />

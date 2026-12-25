@@ -76,7 +76,7 @@ On Linux with systemd:
 
 ## Use it with an AI agent
 
-An agent that runs commands on the same computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules.
+An agent that runs commands on the same computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules. Several agents can work at once: each one gives its name, which shows in the history and next to the cells it changes. The name is only a label: any program on the computer has full access and could use another name.
 
 ## Edit with other people
 

@@ -125,7 +125,7 @@ const stop = () => attempt(() => api('POST', `/books/${props.id}/cancel`, {}))
 const undoTo = (revision: number, seen: number) => attempt(() => api('POST', `/books/${props.id}/revert`, { revision, seen }))
 /** Who made a change, or null for this person. What has no name came from before people had one, or from a program, and is the owner's. */
 function other(r: Revision) {
-  if (r.author) return r.author.id === myId.value ? null : personName(r.author.name)
+  if (r.author) return r.author.id === myId.value ? null : personName(r.author)
   return guest.value ? t.value.someone : null
 }
 /** Asks first when other people's changes would go away too. */

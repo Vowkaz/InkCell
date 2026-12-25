@@ -127,6 +127,35 @@ it('opens a database from before people had names', () => {
   now.close()
 })
 
+it('shows an agent by its name, where it made a change, and then lets it go', async () => {
+  // The clock still runs by itself, because the HTTP server uses it too.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+  const ana = await watch(tabs.ana, 'Ana')
+  // `fetch` only takes Latin-1, so this is UTF-8 as curl sends it.
+  const agent = { 'x-inkcell-agent': Buffer.from('Orçamento 予算').toString('latin1') }
+  const edit = (r: number) => call('PUT', `/api/books/${id}/cell`, { tab: 'Sheet1', r, c: 1, text: '5' }, agent)
+  expect((await edit(3)).status).toBe(204)
+  const place = (r: number) => ({ n: 2, name: 'Orçamento 予算', agent: true, at: { tab: 'Sheet1', range: { r1: r, c1: 1, r2: r, c2: 1 } } })
+  await vi.waitFor(() => expect(ana.people()[1]).toMatchObject(place(3)))
+  expect(revisions().at(-1)!.author).toEqual(ctx.books.agent('Orçamento 予算'))
+  vi.advanceTimersByTime(40_000); await edit(4); vi.advanceTimersByTime(40_000)
+  await vi.waitFor(() => expect(ana.people()[1]).toMatchObject(place(4)))
+  vi.advanceTimersByTime(30_000)
+  await vi.waitFor(() => expect(ana.people()).toHaveLength(1))
+})
+
+it('takes the tab over a claimed agent name, and an agent never counts as a person', async () => {
+  const ana = await watch(tabs.ana, 'Ana')
+  await call('PUT', `/api/books/${id}/cell`, { tab: 'Sheet1', r: 0, c: 0, text: '1' }, { ...as(tabs.ana), 'x-inkcell-agent': 'Sales' })
+  expect(revisions().at(-1)!.author).toEqual({ id: ana.you().id, name: 'Ana' })
+  await call('PUT', `/api/books/${id}/cell`, { tab: 'Sheet1', r: 0, c: 0, text: '2' }, { 'x-inkcell-agent': 'Ana' })
+  expect(revisions().at(-1)!.author).toMatchObject({ name: 'Ana', agent: true }); expect(revisions().at(-1)!.author!.id).not.toBe(ana.you().id)
+  await call('PUT', `/api/books/${id}/cell`, { tab: 'Sheet1', r: 0, c: 0, text: '3' }, { 'x-inkcell-agent': '  ' })
+  expect(revisions().at(-1)!.author).toBeNull()
+  await call('POST', `/api/books/${id}/messages`, { text: 'hi' }, { 'x-inkcell-agent': 'Sales' }); await ctx.books.settled(id)
+  expect(ctx.books.state(id).messages[0]!.author).toMatchObject({ name: 'Sales', agent: true })
+})
+
 const share = async (method = 'POST') => { const s = await (await call(method, '/api/share')).json() as ShareState; return s.on ? { ...s, door: `http://127.0.0.1:${s.port}` } : null }
 const join_ = async (s: { door: string; key: string }) => { const res = await call('GET', `/join/${s.key}`, undefined, {}, s.door); return { res, cookie: res.headers.get('set-cookie')?.split(';')[0] ?? '' } }
 

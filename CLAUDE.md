@@ -88,6 +88,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - Um pedido por planilha de cada vez.
 - **Várias pessoas, uma planilha só:** o servidor recebe as edições em ordem e avisa todos pelos eventos. Na mesma célula vale a última. Nada de CRDT: não há cópias para juntar.
 - **Os códigos da aba e do navegador são segredos:** os outros só recebem nome, número e o id derivado (`Person`). A presença fica só na memória; o autor vai na revisão e na mensagem.
+- **Nome de agente é etiqueta, não login:** vem no cabeçalho `X-InkCell-Agent` e serve para o histórico, o aviso ao desfazer e o topo. Nunca use para dar permissão.
 - **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. Claude, conta, apagar planilha e compartilhar são só do dono. Compartilhar nunca liga sozinho, nem depois de reiniciar.
 
 ## Interface

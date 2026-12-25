@@ -174,7 +174,7 @@ const others = computed(() => props.people.flatMap(p => {
   if (x.r1 >= rows.value || x.c1 >= cols.value) return []
   const top = topOf(x.r1), left = lefts.value[x.c1]
   const height = topOf(Math.min(x.r2, rows.value - 1) + 1) - top, width = lefts.value[Math.min(x.c2, cols.value - 1) + 1] - left
-  return height > 0 ? [{ n: p.n, name: personName(p.name), low: top === 0, style: { transform: `translate(${left}px, ${top + ROW}px)`, width: `${width}px`, height: `${height}px` } }] : []
+  return height > 0 ? [{ n: p.n, name: personName(p), low: top === 0, style: { transform: `translate(${left}px, ${top + ROW}px)`, width: `${width}px`, height: `${height}px` } }] : []
 }))
 
 const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
