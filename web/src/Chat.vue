@@ -10,7 +10,6 @@ import { guest } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
 import { myId } from './me.ts'
 import PixelSprite from './PixelSprite.vue'
-import { team } from './session.ts'
 
 const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean; readonly: boolean }>()
 const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [revision: Revision, chart?: boolean]; revert: [number]; goOn: [] }>()
@@ -52,7 +51,9 @@ const turns = computed(() => {
 const lastRevision = computed(() => props.state.revisions.at(-1)?.id)
 /** The last answer, when it failed because Claude Code is signed out. */
 const refused = computed(() => { const a = turns.value.at(-1)?.answer; return a?.status === 'error' && a.text.includes('Claude Code is signed out.') ? a.id : undefined })
-const isLive = (t: Turn) => !!props.state.turn && t === turns.value.at(-1)
+/** Claude is on a request of this conversation, and not of someone else's. */
+const mine = computed(() => !!props.state.turn && !props.state.turn.other)
+const isLive = (t: Turn) => mine.value && t === turns.value.at(-1)
 
 /** Steps done out of the ones a request goes through. A correction writes and runs again. */
 const bars = { reading: 1, searching: 1, writing: 2, running: 4, checking: 6, fixing: 2 }
@@ -70,7 +71,7 @@ const panel = useTemplateRef('panel')
 const { floating, folded, frame, down, drag, drop, nudge, toggle, hold, stretchTo, release, grow, resetSize } = useFloat(panel)
 /** An answer that arrived while the window was folded. */
 const news = ref(false)
-watch(() => !!props.state.turn, (on, was) => { news.value = was && !on && folded.value })
+watch(mine, (on, was) => { news.value = was && !on && folded.value })
 watch(folded, async on => {
   if (on) return
   news.value = false
@@ -92,7 +93,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
     <header>
       <h2 class="rule" @pointerdown="down" @pointermove="drag" @pointerup="drop" @pointercancel="drop">
         <button v-if="floating" type="button" class="grip" :title="t.move" @keydown="nudge">{{ t.chat }}</button><template v-else>{{ t.chat }}</template>
-        <span v-if="folded" role="status">{{ state.turn ? t.working : news ? t.finished : '' }}</span>
+        <span v-if="folded" role="status">{{ mine ? t.working : news ? t.finished : '' }}</span>
       </h2>
       <button v-if="floating" type="button" class="btn quiet" :aria-expanded="!folded" @click="toggle">{{ folded ? t.expand : t.minimize }}</button>
     </header>
@@ -113,7 +114,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
             <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
             <button class="btn quiet" :disabled="!!state.turn || pending || readonly" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>
-          <div v-if="state.waiting && !guest && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
+          <div v-if="state.waiting && !readonly && !state.turn && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
           <details v-if="x.answer.web" class="script">
             <summary>{{ t.sources }}</summary>
             <ul class="sources">
@@ -126,16 +127,17 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
           <details v-if="x.answer.script" class="script"><summary>{{ t.script }}</summary><pre tabindex="0">{{ x.answer.script }}</pre></details>
         </template>
       </section>
-      <LoginNotice :refused />
-      <div v-if="!turns.length && !guest" class="examples">
+      <LoginNotice v-if="!readonly" :refused />
+      <div v-if="!turns.length && !readonly" class="examples">
         <PixelSprite name="idle" :size="6" />
         <p>{{ t.examplesIntro }}</p>
         <button v-for="s in t.examples" :key="s" @click="example(s)">{{ s }}</button>
       </div>
     </div>
     <div class="foot">
-      <p v-if="guest" class="hint">{{ team ? t.team.chatNote : t.guestChat }}</p>
-      <form v-else class="composer box" @submit.prevent="send">
+      <p v-if="readonly" class="hint">{{ t.team.readOnly }}</p>
+      <p v-else-if="state.turn?.other" class="hint" role="status">{{ t.busyElsewhere }}</p>
+      <form v-if="!readonly" class="composer box" @submit.prevent="send">
         <div class="refs">
           <div>
             <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="t.selection(selection)" :title="t.selectionHint" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>
@@ -148,8 +150,8 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
         <div class="row">
           <select v-model="model" class="pick" :aria-label="t.model"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select>
           <button type="button" class="btn quiet toggle" :aria-pressed="web && !pdfs.length" :disabled="!!pdfs.length" :title="t.webHint" @click="web = !web">{{ t.web }}</button>
-          <button v-if="state.turn" type="button" class="btn" @click="emit('stop')">{{ t.stop }}</button>
-          <button v-else class="btn primary" :disabled="!text.trim() || pending">{{ t.send }}</button>
+          <button v-if="state.turn && (mine || !guest)" type="button" class="btn" @click="emit('stop')">{{ t.stop }}</button>
+          <button v-else class="btn primary" :disabled="!text.trim() || pending || !!state.turn">{{ t.send }}</button>
         </div>
       </form>
     </div>

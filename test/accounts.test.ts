@@ -18,7 +18,7 @@ it('changes nothing while team mode is off, and no account can be prepared', asy
 
 it('asks who it is on every route, also on this computer', async () => {
   await team()
-  const free = ['GET /api/session', 'POST /api/session', 'POST /api/invite']
+  const free = ['GET /api/session', 'POST /api/session', 'POST /api/invite', 'POST /api/link']
   const routes = ctx.routes.filter(r => r.includes(' /api/') && !free.includes(r))
   expect(routes.length).toBeGreaterThan(35)
   for (const r of routes) {
@@ -33,19 +33,21 @@ it('asks who it is on every route, also on this computer', async () => {
 it('leaves to administrators whatever is not on the list of the others', async () => {
   const ana = await team(), bia = await member(ana), bot = await agent(ana)
   const closed: [string, string, object?][] = [
-    ['DELETE', `/api/books/${id}`], ['POST', `/api/books/${id}/messages`, { text: 'x' }], ['POST', `/api/books/${id}/pdfs`, {}], ['POST', '/api/pdfs', {}],
-    ['POST', `/api/books/${id}/continue`, {}], ['POST', `/api/books/${id}/cancel`, {}], ['POST', '/api/login', {}], ['POST', '/api/login/code', { code: 'x' }], ['DELETE', '/api/login'], ['POST', '/api/login/out', {}],
+    ['DELETE', `/api/books/${id}`],
     ['GET', '/api/share'], ['POST', '/api/share', {}], ['GET', '/api/accounts'], ['POST', '/api/accounts', { name: 'Eva', kind: 'person', admin: true }], ['DELETE', `/api/accounts/${bia.id}`], ['POST', `/api/accounts/${bia.id}/renew`, {}],
   ]
+  const asks: [string, string, object?][] = [['POST', `/api/books/${id}/messages`, { text: 'x' }], ['POST', `/api/books/${id}/pdfs`, {}], ['POST', '/api/pdfs', {}],
+    ['POST', `/api/books/${id}/continue`, {}], ['POST', `/api/books/${id}/cancel`, {}], ['POST', '/api/login', {}], ['POST', '/api/login/code', { code: 'x' }], ['DELETE', '/api/login'], ['POST', '/api/login/out', {}]]
+  for (const [method, url, body] of asks) expect((await call(method, url, body, bot.headers)).status, `${method} ${url}`).toBe(403)
   for (const who of [bia, bot]) {
     for (const [method, url, body] of closed) expect((await call(method, url, body, who.headers)).status, `${method} ${url}`).toBe(403)
     expect((await call('GET', '/api/books', undefined, who.headers)).status).toBe(200)
     expect((await write(who.headers)).status).toBe(204)
-    expect(await (await call('GET', '/api/login', undefined, who.headers)).json()).toEqual({ status: 'ready', local: false, guest: true, signIn: 'none' })
+    expect(await (await call('GET', '/api/login', undefined, who.headers)).json()).toEqual(who === bot ? { status: 'ready', local: false, guest: true, signIn: 'none' } : { status: 'signed-out', local: false, guest: true, own: true, signIn: 'none' })
   }
   expect((await call('POST', `/api/books/${id}/messages`, { text: 'hi' }, ana)).status).toBe(202)
   await ctx.books.settled(id)
-  expect(ctx.books.state(id).messages[0]!.author).toMatchObject({ name: 'Ana' })
+  expect(ctx.books.state(id, 'account-1').messages[0]!.author).toMatchObject({ name: 'Ana' })
 })
 
 it('takes the author from the account, whatever the request claims', async () => {
@@ -138,10 +140,11 @@ it('refuses what was still arriving when access ended or the mode changed', asyn
 
 it('stops what a cancelled administrator had asked Claude', async () => {
   const ana = await team(), eva = await add(ana, { name: 'Eva', kind: 'person', admin: true }), her = cookieOf(await accept(eva.invite))
+  await call('POST', '/api/login', {}, her); await call('POST', '/api/login/code', { code: 'good#code' }, her)
   await call('POST', `/api/books/${id}/messages`, { text: 'hi' }, her)
   await call('DELETE', `/api/accounts/${eva.id}`, undefined, ana)
   await ctx.books.settled(id)
-  expect(ctx.books.state(id).messages.at(-1)).toMatchObject({ status: 'cancelled' })
+  expect(ctx.books.state(id, `account-${eva.id}`).messages.at(-1)).toMatchObject({ status: 'cancelled' })
 })
 
 it('does not bring an old shared link back when team mode ends', async () => {

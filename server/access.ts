@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
-import type { AccessState, Account, Role } from '../shared/types.ts'
+import { randomBytes } from 'node:crypto'
+import type { AccessState, Account, LinkRole, Role } from '../shared/types.ts'
 import { UserError } from './errors.ts'
 
 const RANK: Record<Role, number> = { read: 1, edit: 2, manage: 3 }
@@ -10,7 +11,8 @@ const TEAM = 0
 /** Who can open each workbook in team mode. Administrators open all of them, and are not written here. */
 export class Access {
   constructor(private db: Database.Database) {
-    db.exec(`CREATE TABLE IF NOT EXISTS grants (book INTEGER NOT NULL REFERENCES books ON DELETE CASCADE, account INTEGER NOT NULL, role TEXT NOT NULL, PRIMARY KEY (book, account)) WITHOUT ROWID`)
+    db.exec(`CREATE TABLE IF NOT EXISTS grants (book INTEGER NOT NULL REFERENCES books ON DELETE CASCADE, account INTEGER NOT NULL, role TEXT NOT NULL, PRIMARY KEY (book, account)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS links (book INTEGER PRIMARY KEY REFERENCES books ON DELETE CASCADE, code TEXT NOT NULL UNIQUE, role TEXT NOT NULL)`)
   }
 
   private granted(book: number, account: number) { return (this.db.prepare('SELECT role FROM grants WHERE book = ? AND account = ?').get(book, account) as { role: Role } | undefined)?.role ?? null }
@@ -33,7 +35,27 @@ export class Access {
     return true
   }
 
+  /** The link that opens a workbook to whoever has it. The code is not a hash, because who manages the workbook sees it again. */
+  link(book: number) { return (this.db.prepare('SELECT code, role FROM links WHERE book = ?').get(book) as { code: string; role: LinkRole } | undefined) ?? null }
+
+  /** The code stays when only the role changes. Null ends the link, and whoever came by it keeps what they have. */
+  setLink(book: number, role: LinkRole | null, renew = false) {
+    const code = (!renew && this.link(book)?.code) || randomBytes(32).toString('base64url')
+    if (!role) this.db.prepare('DELETE FROM links WHERE book = ?').run(book)
+    else this.db.prepare('INSERT INTO links (book, code, role) VALUES (?, ?, ?) ON CONFLICT (book) DO UPDATE SET code = excluded.code, role = excluded.role').run(book, code, role)
+  }
+
+  /** Lets an account into the workbook of a link, and says which one and whether that gave them anything. It never takes away what the account already can do. */
+  follow(code: string, who?: Account): { book: number; gained: boolean } {
+    const link = this.db.prepare('SELECT book, role FROM links WHERE code = ?').get(code) as { book: number; role: LinkRole } | undefined
+    if (!link) throw new UserError('This link no longer works. Ask for a new one.', 404)
+    const has = who && this.role(link.book, who)
+    const gained = !!who && !(has && covers(has, link.role))
+    if (gained) this.set(link.book, who, link.role)
+    return { book: link.book, gained }
+  }
+
   state(book: number, accounts: Account[]): AccessState {
-    return { team: this.granted(book, TEAM), accounts: accounts.filter(a => a.status !== 'cancelled').map(a => ({ id: a.id, name: a.name, kind: a.kind, admin: a.admin, role: a.admin ? 'manage' : this.granted(book, a.id) })) }
+    return { link: this.link(book), team: this.granted(book, TEAM), accounts: accounts.filter(a => a.status !== 'cancelled').map(a => ({ id: a.id, name: a.name, kind: a.kind, admin: a.admin, role: a.admin ? 'manage' : this.granted(book, a.id) })) }
   }
 }

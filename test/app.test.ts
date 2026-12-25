@@ -198,6 +198,7 @@ it('says so when Claude Code is missing', async () => {
 
 it('keeps API keys away from Claude and explains errors', () => {
   expect(claudeEnv({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'u', CLAUDECODE: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: 'p' })).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: 'p' })
+  expect(claudeEnv({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_PROFILE: 'x', CLAUDE_CONFIG_DIR: '/owner', CLAUDE_CODE_OAUTH_TOKEN: 't', BROWSER: 'firefox', PATH: 'p' }, '/guest')).toEqual({ CLAUDE_CONFIG_DIR: '/guest', ANTHROPIC_CONFIG_DIR: '/guest/anthropic', BROWSER: 'true', PATH: 'p' })
   expect(explain('Not logged in · Please run /login')).toBe('Claude Code is signed out. Sign in, then try again.')
   expect(explain('boom')).toMatch(/boom/)
 })

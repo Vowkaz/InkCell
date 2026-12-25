@@ -16,6 +16,7 @@ export function signInLink(printed: string): string | null {
 
 interface Attempt {
   process: ChildProcess
+  console: boolean
   link: Promise<string>
   url?: string
   /** Told to stop, but not closed yet. */
@@ -32,16 +33,19 @@ interface Attempt {
 export class SignIn {
   private attempt: Attempt | null = null
   private ended: 'none' | 'done' | 'failed' = 'none'
-  constructor(private cwd: string) {}
+  /** `home` is for a guest, whose account is kept apart. */
+  constructor(private cwd: string, private home?: string) {}
 
   state(): { signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string } {
     return this.attempt ? { signIn: 'waiting', url: this.attempt.url } : { signIn: this.ended }
   }
 
-  /** The link to sign in. Only the process that made it can use its code, so a second call gets the same one. */
-  async start(): Promise<string> {
+  /** The link to sign in. Only the process that made it can use its code, so a second call gets the same one.
+   * With `console`, for an account that pays by use instead of a subscription. */
+  async start(console = false): Promise<string> {
+    if (this.attempt && this.attempt.console !== console) await this.cancel()
     while (this.attempt?.ending) await this.attempt.closed
-    return (this.attempt ??= this.open()).link
+    return (this.attempt ??= this.open(console)).link
   }
 
   async code(code: string): Promise<void> {
@@ -70,12 +74,12 @@ export class SignIn {
     void a.closed.then(() => clearTimeout(killer))
   }
 
-  private open(): Attempt {
-    const p = spawn(claudeCommand(), ['auth', 'login'], { env: claudeEnv(), cwd: this.cwd, stdio: ['pipe', 'pipe', 'ignore'] })
+  private open(console: boolean): Attempt {
+    const p = spawn(claudeCommand(), ['auth', 'login', ...(console ? ['--console'] : [])], { env: claudeEnv(process.env, this.home), cwd: this.cwd, stdio: ['pipe', 'pipe', 'ignore'] })
     const link = Promise.withResolvers<string>()
     const closed = Promise.withResolvers<boolean>()
     const noLink = () => link.reject(new UserError('Claude Code did not give a sign-in link. Update it, or run `claude` in a terminal and sign in with /login.', 502))
-    const a: Attempt = { process: p, link: link.promise, closed: closed.promise }
+    const a: Attempt = { process: p, console, link: link.promise, closed: closed.promise }
     link.promise.catch(() => { /* whoever asked for the link is told */ })
     const wait = setTimeout(() => { noLink(); this.kill(a) }, LINK_WAIT)
     const limit = setTimeout(() => this.kill(a), GIVE_UP)

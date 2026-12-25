@@ -2,13 +2,15 @@ import { computed, ref } from 'vue'
 import { api } from './api.ts'
 import { t } from './lang.ts'
 
-/** The Claude account in use. `account` only comes to the computer that runs the app. */
-export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; guest?: true; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
+/** The Claude account in use. `account` only comes to whose it is. `own` is a guest or a person of the team, who signs in to an account of their own. */
+export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; guest?: true; own?: true; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
 
 /** Shared, because the bar at the bottom and the notice on the page show the same sign-in. Null until known. */
 export const login = ref<Login | null>(null)
-/** Came by a shared link: everything but Claude, the account and deleting. */
+/** Came by a shared link, or is not an administrator in team mode: cannot delete workbooks. */
 export const guest = computed(() => !!login.value?.guest)
+/** Can sign in from here, to the account of this computer or to their own. */
+export const canSignIn = computed(() => !!login.value?.local || !!login.value?.own)
 export const loginError = ref('')
 export const loginBusy = ref(false)
 /** Just signed in: true for a moment, so that the page can say so. */
@@ -40,7 +42,7 @@ async function attempt(method: string, url: string, body?: unknown) {
   await checkLogin()
   loginBusy.value = false
 }
-export const startLogin = () => attempt('POST', '/login')
+export const startLogin = (console = false) => attempt('POST', '/login', { console })
 export const sendCode = (code: string) => attempt('POST', '/login/code', { code })
 export const cancelLogin = () => attempt('DELETE', '/login')
 export const signOut = () => attempt('POST', '/login/out')

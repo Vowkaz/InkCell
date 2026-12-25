@@ -156,6 +156,20 @@ export class Accounts {
     })()
   }
 
+  /** A new account for who came by a link. `enter` gives it the workbook, or stops everything if the link ended meanwhile. */
+  async join(name: string, password: string, enter: (who: Account) => void): Promise<string> {
+    if (this.find(name)) throw new UserError('There is already an account with that name.', 409)
+    const sealed = await this.newPassword(password)
+    return this.db.transaction(() => {
+      const id = this.insert(name, 'person', false)
+      this.db.prepare('UPDATE accounts SET secret = ? WHERE id = ?').run(sealed, id)
+      const who = this.get(id)
+      this.log.add('account-added', { who, subject: who.name })
+      enter(who)
+      return this.session(id)
+    })()
+  }
+
   async signIn(name: string, password: string, address: string): Promise<string> {
     const row = await this.check(name, password, address, 'enter')
     // Only the name of an account: people type passwords in the wrong box.

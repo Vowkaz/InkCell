@@ -113,10 +113,12 @@ export interface SessionState { team: boolean; account: Account | null }
 
 /** What someone can do with a workbook: open and export it, change it, or also decide who else can. */
 export type Role = 'read' | 'edit' | 'manage'
+/** What a link to a workbook gives. */
+export type LinkRole = 'read' | 'edit'
 /** Who can open a workbook. `team` is every person, but not the agents. */
-export interface AccessState { team: Role | null; accounts: (Pick<Account, 'id' | 'name' | 'kind' | 'admin'> & { role: Role | null })[] }
+export interface AccessState { link: { code: string; role: LinkRole } | null; team: Role | null; accounts: (Pick<Account, 'id' | 'name' | 'kind' | 'admin'> & { role: Role | null })[] }
 export type LogEvent = 'team-on' | 'team-off' | 'signed-in' | 'sign-in-failed' | 'key-failed' | 'signed-out' | 'joined' | 'password-changed'
-  | 'account-added' | 'account-renewed' | 'account-cancelled' | 'access' | 'opened' | 'exported' | 'renamed' | 'deleted'
+  | 'account-added' | 'account-renewed' | 'account-cancelled' | 'access' | 'opened' | 'exported' | 'renamed' | 'deleted' | 'link' | 'linked'
 /** `who` is null for the command on the computer and for whoever is not known. `subject` is the account that was changed, or the old name of a workbook.
  * In `access`, no subject is the whole team, and no role means it was taken away. In the events of accounts, `manage` is an administrator. */
 export interface LogEntry { id: number; at: number; event: LogEvent; who: { id: number; name: string } | null; book: { id: number; name: string } | null; subject: string | null; role: Role | null
@@ -184,7 +186,9 @@ export interface BookState extends BookInfo {
 }
 
 export type Phase = 'reading' | 'writing' | 'searching' | 'running' | 'checking' | 'fixing'
-export interface TurnState { phase: Phase }
+export interface TurnState { phase: Phase
+  /** It was asked in the conversation of someone else. */
+  other?: true }
 
 export type ServerEvent =
   | { type: 'state'; state: BookState }
