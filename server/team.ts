@@ -12,7 +12,7 @@ const USAGE = `Usage:
 
 const [action = 'status', ...rest] = process.argv.slice(2)
 const name = rest.join(' ').trim()
-const give = (who: string, code: string) => console.log(`Invitation for ${who}. It works once, for 72 hours:\n\n  ${code}\n`)
+const give = (who: string, code: string) => console.log(`Invitation for ${who}. It works once, for 72 hours:\n\n  ${code}\n\nOn this computer, open http://localhost:${process.env.PORT ?? 4680}/#invite-${code}\n`)
 
 /** Only whoever can run commands on the computer decides the mode, so there is no route for it. */
 function run() {

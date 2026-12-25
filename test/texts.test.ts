@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { type Lang, texts, translate } from '../web/src/texts.ts'
 
 const messages = [
+  'In team mode, other computers need HTTPS. Ask an administrator for the right address.',
   'Administrators can already open every workbook.',
   'You can only read this workbook.',
   'Only who manages this workbook can do that.',

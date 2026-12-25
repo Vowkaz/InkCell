@@ -9,7 +9,8 @@ set -eu
 
 say() { printf '%s\n' "$@"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-answers() { curl -fsS --max-time 2 "http://localhost:$port/api/books" >/dev/null 2>&1; }
+# In team mode, 401 is the answer to whoever has no account.
+answers() { case $(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' "http://localhost:$port/api/books" 2>/dev/null) in 200|401) ;; *) return 1 ;; esac; }
 
 # Everything is in a function, so a download cut in half runs nothing.
 main() {

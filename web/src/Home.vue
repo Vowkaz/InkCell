@@ -6,6 +6,7 @@ import { t, when } from './lang.ts'
 import { guest } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
 import PixelScape from './PixelScape.vue'
+import { team } from './session.ts'
 
 const books = ref<BookInfo[] | null>(null)
 const error = ref('')
@@ -35,7 +36,7 @@ const open = (file?: File | null) => file && attempt(async () => {
 })
 const isPdf = (f: File) => /\.pdf$/i.test(f.name)
 function take(files: File[]) {
-  if (guest.value && files.some(isPdf)) { error.value = t.value.server.ownerOnly; return }
+  if (guest.value && files.some(isPdf)) { error.value = team.value ? t.value.team.noPdfs : t.value.server.ownerOnly; return }
   if (!files.some(isPdf)) return void open(files[0])
   error.value = files.every(isPdf) ? '' : t.value.pdfMixed
   if (error.value) return

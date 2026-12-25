@@ -49,11 +49,16 @@ const SILENCE = 100_000
 const Code = z.object({ code: z.string().trim().regex(/^[\x21-\x7e]{1,2000}$/) })
 const readCode = (body: unknown) => { const x = Code.safeParse(body); if (!x.success) throw new UserError('That is not a sign-in code. Copy it again from the Claude page.'); return x.data.code }
 
+const LOOPBACK = /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/
+const isProxied = (req: FastifyRequest) => ['forwarded', 'x-forwarded-for', 'x-forwarded-proto', 'x-real-ip', 'via'].some(h => h in req.headers)
+/** Whether passwords and keys could be read on the way: from another computer, unless a proxy here says that they came encrypted. */
+const isExposed = (req: FastifyRequest) => !LOOPBACK.test(req.socket.remoteAddress ?? '')
+  || ((isProxied(req) || !LOCAL.test(req.headers.host ?? '')) && req.headers['x-forwarded-proto'] !== 'https')
+
 /** Whether the person is at the computer that runs the app, and not on the network or behind a proxy. */
 function isHere(req: FastifyRequest): boolean {
   const { host = '' } = req.headers
-  const proxied = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'via'].some(h => h in req.headers)
-  return LOCAL.test(host) && /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '') && !proxied
+  return LOCAL.test(host) && LOOPBACK.test(req.socket.remoteAddress ?? '') && !isProxied(req)
 }
 
 const json = (text: string): unknown => { try { return JSON.parse(text) } catch { throw new UserError('The request was not valid.') } }
@@ -213,6 +218,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     const url = req.routeOptions.url ?? ''
     if (!team || !url.startsWith('/api/')) return
     reply.header('cache-control', 'no-store')
+    if (isExposed(req)) throw new UserError('In team mode, other computers need HTTPS. Ask an administrator for the right address.', 403)
     const who = account(req)
     if (who) entered.set(req, who)
     if (!who && req.headers.authorization !== undefined) noteBadKey(address(req))
@@ -239,7 +245,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   /** Behind a proxy on this computer, everyone has its address, and it says whose it was. */
   const address = (req: FastifyRequest) => {
     const from = req.socket.remoteAddress ?? '', last = [req.headers['x-forwarded-for'] ?? ''].flat().at(-1)!.split(',').at(-1)!.trim()
-    return (proxied && /^(::1|(::ffff:)?127\.)/.test(from) && last.slice(0, 64)) || from
+    return (proxied && LOOPBACK.test(from) && last.slice(0, 64)) || from
   }
   const enter = (req: FastifyRequest, reply: FastifyReply, token: string) => {
     const secure = !!req.headers.origin?.startsWith('https://') || req.headers['x-forwarded-proto'] === 'https'
@@ -461,13 +467,21 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     const inside = () => { if (!store.isOpen || !still(req)) return false; const who = entered.get(req); return !who || !denied(req, who) }
     /** Deleting takes the roles away first, and this says nothing of the workbook. */
     const hears = (e: ServerEvent) => (e.type === 'gone' ? store.isOpen && still(req) : inside())
-    const check = () => { if (!inside()) reply.raw.destroy() }
+    let role: Role | null = null
+    /** Also after a change of access: the page shows what the person can do. */
+    const check = () => {
+      if (!inside()) return void reply.raw.destroy()
+      const who = entered.get(req), now = who ? access.role(id, who) : null
+      if (now && now !== role) reply.raw.write(`data: ${JSON.stringify({ type: 'role', role: now } satisfies ServerEvent)}\n\n`)
+      role = now
+    }
     books.state(id)
     reply.hijack()
     streams.add(check)
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     const mark = { at: Date.now() }
     if (who) heard.set(who.tab, mark)
+    check()
     const stop = books.watch(id, e => { if (hears(e)) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`); else reply.raw.destroy() }, who)
     const beat = setInterval(() => {
       // Whoever is still there connects again by itself.

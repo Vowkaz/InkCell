@@ -1,6 +1,8 @@
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
+import { buildApp } from '../server/app.ts'
 import type { AccessState, BookInfo, LogEntry } from '../shared/types.ts'
-import { accept, add, agent, call, cookieOf, ctx, held, id, member, PASSWORD, signIn, team, watch, write } from './team-kit.ts'
+import { accept, add, agent, call, cookieOf, ctx, dir, held, id, member, PASSWORD, signIn, team, watch, write } from './team-kit.ts'
 
 type Headers = Record<string, string>
 const status = async (headers: Headers, method: string, path = '', body?: object) => (await call(method, `/api/books/${id}${path}`, body, headers)).status
@@ -156,4 +158,27 @@ it('leaves workbooks open to all in personal mode, with no log', async () => {
   expect(await list({})).toEqual([{ id, name: 'Test', updatedAt: expect.any(Number) }])
   expect(await status({}, 'GET', cells)).toBe(200); expect(await status({}, 'GET', '/access')).toBe(404); expect((await call('GET', '/api/log')).status).toBe(404)
   await add({}, { name: 'Eva', kind: 'person' }); expect(ctx.accounts.list()).toHaveLength(2)
+})
+
+it('tells an open page its role, and when it changes', async () => {
+  const ana = await team(), bia = await member(ana), hers = await watch(bia.headers), mine = await watch(ana)
+  const roles = (w: typeof hers) => w.events.flatMap(e => (e.type === 'role' ? [e.role] : []))
+  expect([roles(hers), roles(mine)]).toEqual([['edit'], ['manage']])
+  await give(ana, bia.id, 'read'); await expect.poll(() => roles(hers)).toEqual(['edit', 'read'])
+  ctx.accounts.turnOff(); expect(roles(await watch({}))).toEqual([])
+})
+
+it('refuses other computers without HTTPS in team mode', async () => {
+  const from = (remoteAddress: string, headers: Headers = {}) => ctx.app.inject({ url: '/api/session', remoteAddress, headers: { host: 'localhost', ...headers } }).then(r => r.statusCode)
+  expect(await from('192.168.0.9')).toBe(200)
+  await team()
+  expect(await from('192.168.0.9')).toBe(403); expect(await from('127.0.0.1')).toBe(200)
+  // A proxy on this computer says how each one came.
+  expect(await from('127.0.0.1', { 'x-forwarded-proto': 'http', 'x-forwarded-for': '192.168.0.9' })).toBe(403)
+  // One that says nothing about it does not count as encrypted.
+  expect(await from('127.0.0.1', { 'x-forwarded-for': '192.168.0.9' })).toBe(403)
+  const named = await buildApp(join(dir, 'named'), ['sheets.example.com']); named.accounts.turnOn('Ana')
+  const at = (headers: Headers) => named.app.inject({ url: '/api/session', headers: { host: 'sheets.example.com', ...headers } }).then(r => r.statusCode)
+  expect([await at({}), await at({ 'x-forwarded-proto': 'https' })]).toEqual([403, 200]); await named.app.close()
+  expect(await from('127.0.0.1', { 'x-forwarded-proto': 'https', 'x-forwarded-for': '192.168.0.9' })).toBe(200)
 })

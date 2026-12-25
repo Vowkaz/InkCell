@@ -167,7 +167,7 @@ it('does not let guesses from one address keep someone out at another', async ()
 
 it('only believes the address of a proxy when told that there is one', async () => {
   await team()
-  const all = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn('Ana', 'wrong wrong wrong', { 'x-forwarded-for': `10.0.0.${i}` })))
+  const all = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn('Ana', 'wrong wrong wrong', { 'x-forwarded-for': `10.0.0.${i}`, 'x-forwarded-proto': 'https' })))
   expect(all.filter(r => r.status === 429)).toHaveLength(2)
 })
 

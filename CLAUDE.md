@@ -65,8 +65,9 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/share.ts`: a segunda porta, aberta só pelo botão `[ compartilhar ]`, com a chave do link e o cookie dos convidados. O que um convidado pode mudar está em `GUEST_WRITES`, em `server/app.ts`
-- `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. As telas ainda não existem
+- `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. `docs/team.md` é o guia de quem instala
 - `server/access.ts`: quem pode ler, editar ou administrar cada planilha no modo equipe. `server/log.ts`: o registro de acessos, guardado por um ano
+- `web/src/session.ts`: a conta desta aba no modo equipe. `Enter.vue` é a entrada e o convite, `Team.vue` as contas e o registro, `AccessDialog.vue` quem abre a planilha e `MyAccount.vue` a troca de senha
 - `web/src/me.ts`: o nome e os códigos desta aba e deste navegador. `People.vue` mostra os outros no topo, e `Grid.vue`, a seleção deles
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
@@ -97,6 +98,8 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **Senha, convite, chave e sessão só ficam no banco como hash.** O que é secreto aparece uma vez, na resposta que o criou.
 - **Quem não tem acesso a uma planilha recebe a mesma resposta de uma que não existe.** Quem cria administra, a administração geral abre todas, e só ela apaga. "Toda a equipe" não inclui agentes, e um agente nunca administra: um texto que ele lê poderia mandá-lo abrir a planilha a outros.
 - **O registro de acessos nunca guarda** senhas, chaves, conteúdo de células nem o nome digitado numa entrada que falhou, se não for o de uma conta: há quem digite a senha no campo errado.
+- **O modo equipe recusa outros computadores sem HTTPS** (`isExposed`). O código do convite vai depois do `#`, que o navegador não manda ao servidor.
+- **A tela só esconde o que a conta não pode fazer:** quem decide é sempre o servidor. O papel chega pelo evento `role` e muda com a planilha aberta.
 - **No modo equipe, só a administração usa o Claude**, até que os termos da Anthropic sejam conferidos.
 - **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. Claude, conta, apagar planilha e compartilhar são só do dono. Compartilhar nunca liga sozinho, nem depois de reiniciar.
 

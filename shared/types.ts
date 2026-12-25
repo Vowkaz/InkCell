@@ -192,6 +192,8 @@ export type ServerEvent =
   /** Which of the people is this tab. */
   | { type: 'you'; n: number; id: string }
   | { type: 'people'; people: Person[] }
+  /** What this account can do here, at first and whenever it changes. Only in team mode. */
+  | { type: 'role'; role: Role }
   /** The workbook was deleted. */
   | { type: 'gone' }
 

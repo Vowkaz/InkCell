@@ -40,6 +40,9 @@
 .signin { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .signin label { max-width: 560px; font-weight: 550; }
 .login .signin p { margin: 0; overflow-wrap: anywhere; }
+/* The last one is a way to the other form. */
+.enter { margin-top: var(--space-4); }
+.enter .hint, .team .hint { margin: 0; }
 .signin a { color: var(--carbon); font-weight: 550; }
 .signin .buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .toast { position: fixed; left: 50%; bottom: calc(var(--foot) + var(--space-3)); z-index: 20; display: flex; align-items: center; gap: var(--space-3); max-width: min(560px, calc(100vw - 32px)); padding: var(--space-2) var(--space-3); transform: translateX(-50%);
@@ -159,8 +162,14 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 .versions { margin: 0; padding: 0; list-style: none; }
 .versions li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-top: 1px dashed var(--rule); }
 .versions div { flex: 1; min-width: 0; }
+.versions .field { flex: none; width: auto; max-width: 60%; margin: 0; }
 .versions strong { display: block; font-weight: 550; overflow-wrap: anywhere; }
 .versions small { color: var(--ink-soft); font: 450 13px/18px var(--font-mono); }
+.team { padding-top: var(--space-4); }
+.team .versions li { flex-wrap: wrap; padding-inline: var(--space-1); }
+.team .versions div { flex-basis: 24ch; }
+.team > .signin { margin-top: var(--space-4); }
+.team > .versions + .btn { margin-top: var(--space-3); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1000px) { .topbar .end { gap: 0; } }
 @media (max-width: 860px) {
@@ -183,6 +192,7 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
 @media (max-width: 600px) {
   .intro p { min-height: 44px; }
   .home .actions { display: grid; }
+  .team .versions div { flex-basis: 100%; }
   .settings { padding: 0 var(--space-2); }
   .settings > div { gap: 0; }
   /* The bar may take two rows. */

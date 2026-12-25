@@ -10,8 +10,9 @@ import { guest } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
 import { myId } from './me.ts'
 import PixelSprite from './PixelSprite.vue'
+import { team } from './session.ts'
 
-const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
+const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean; readonly: boolean }>()
 const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [revision: Revision, chart?: boolean]; revert: [number]; goOn: [] }>()
 
 const text = defineModel<string>('text', { required: true })
@@ -110,7 +111,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
           <div v-if="x.revision" class="result">
             <button v-if="x.charts" class="mark" @click="emit('show', x.revision, true)">{{ t.chart.changed(x.charts) }}</button>
             <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
-            <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
+            <button class="btn quiet" :disabled="!!state.turn || pending || readonly" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>
           <div v-if="state.waiting && !guest && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
           <details v-if="x.answer.web" class="script">
@@ -133,7 +134,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
       </div>
     </div>
     <div class="foot">
-      <p v-if="guest" class="hint">{{ t.guestChat }}</p>
+      <p v-if="guest" class="hint">{{ team ? t.team.chatNote : t.guestChat }}</p>
       <form v-else class="composer box" @submit.prevent="send">
         <div class="refs">
           <div>
