@@ -5,11 +5,14 @@ import { phases as scenes } from './art.ts'
 import AsciiScene from './AsciiScene.vue'
 import { countCells } from './changes.ts'
 import { edges, useFloat } from './float.ts'
-import { fromServer, t } from './lang.ts'
+import { fromServer, personName, t } from './lang.ts'
+import { guest } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
+import { myId } from './me.ts'
 import PixelSprite from './PixelSprite.vue'
+import { team } from './session.ts'
 
-const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean }>()
+const props = defineProps<{ state: BookState; selection: string; pending: boolean; open: boolean; readonly: boolean }>()
 const emit = defineEmits<{ send: [text: string, model: string, withSelection: boolean, web: boolean]; stop: []; show: [revision: Revision, chart?: boolean]; revert: [number]; goOn: [] }>()
 
 const text = defineModel<string>('text', { required: true })
@@ -95,6 +98,7 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
     </header>
     <div ref="talk" class="talk" @scroll.passive="onScroll">
       <section v-for="x in turns" :key="x.key" class="request">
+        <p v-if="x.asked?.author && x.asked.author.id !== myId" class="asker">{{ personName(x.asked.author) }}</p>
         <p v-if="x.asked" class="asked">{{ x.asked.text }}</p>
         <div v-if="isLive(x)" class="working">
           <AsciiScene :scene="scenes[state.turn!.phase]" :size="5" />
@@ -107,9 +111,9 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
           <div v-if="x.revision" class="result">
             <button v-if="x.charts" class="mark" @click="emit('show', x.revision, true)">{{ t.chart.changed(x.charts) }}</button>
             <button v-if="x.cells" class="mark" @click="emit('show', x.revision)">{{ t.changed(x.cells.toLocaleString(t.locale), x.cells === 1) }}</button>
-            <button class="btn quiet" :disabled="!!state.turn || pending" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
+            <button class="btn quiet" :disabled="!!state.turn || pending || readonly" @click="emit('revert', x.revision.id)">{{ x.revision.id === lastRevision ? t.undo : t.back }}</button>
           </div>
-          <div v-if="state.waiting && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
+          <div v-if="state.waiting && !guest && x === turns.at(-1)" class="result"><button class="btn" :disabled="pending" @click="emit('goOn')">{{ state.waiting.failed ? t.goOn : t.tryAgain }}</button></div>
           <details v-if="x.answer.web" class="script">
             <summary>{{ t.sources }}</summary>
             <ul class="sources">
@@ -123,14 +127,15 @@ watch(() => [props.state.messages.length, props.state.turn?.phase], async (now, 
         </template>
       </section>
       <LoginNotice :refused />
-      <div v-if="!turns.length" class="examples">
+      <div v-if="!turns.length && !guest" class="examples">
         <PixelSprite name="idle" :size="6" />
         <p>{{ t.examplesIntro }}</p>
         <button v-for="s in t.examples" :key="s" @click="example(s)">{{ s }}</button>
       </div>
     </div>
     <div class="foot">
-      <form class="composer box" @submit.prevent="send">
+      <p v-if="guest" class="hint">{{ team ? t.team.chatNote : t.guestChat }}</p>
+      <form v-else class="composer box" @submit.prevent="send">
         <div class="refs">
           <div>
             <button v-if="withSelection" type="button" class="ref btn-ref" :aria-label="t.selection(selection)" :title="t.selectionHint" @click="withSelection = false">[{{ selection }}] <span aria-hidden="true">×</span></button>

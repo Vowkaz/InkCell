@@ -20,6 +20,8 @@ A conversa flutua sobre a planilha e tem uma linha perfurada no topo, como a de 
 - `alert` vem sempre com uma frase que explica o erro. A cor sozinha não basta.
 - O tema segue o aparelho, e `[ Theme: auto ]` alterna entre automático, claro e escuro. No código, leia `dark` de `web/src/theme.ts`, nunca `prefers-color-scheme`.
 - No tema escuro, as cores das células são convertidas só na tela (`web/src/shade.ts`): o tom fica, fundos claros escurecem e o texto mantém contraste de 4,5. O arquivo guarda as cores originais.
+- `person-1` a `person-6` são as outras pessoas: o nome no topo e o contorno da seleção delas, sempre com o nome escrito. A própria pessoa continua `carbon`.
+- `qr-ink` e `qr-paper` são só do QR code e não mudam com o tema.
 - `rule` é só para linhas da grade. Campos e botões usam `edge`, que tem contraste suficiente para mostrar o controle.
 
 ## Tipografia

@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { display } from '../../shared/format.ts'
 import type { Rect, Stats, TabInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { copyText } from './clipboard.ts'
 import { t } from './lang.ts'
 
 const props = defineProps<{ book: number; tab: TabInfo; version: number; selection: Rect }>()
@@ -51,7 +52,7 @@ const rows = computed(() => {
 })
 async function copy(name: string, value: string) {
   try {
-    await navigator.clipboard.writeText(value)
+    await copyText(value)
     copied.value = name
     setTimeout(() => { if (copied.value === name) copied.value = '' }, 1500)
   } catch (e) { emit('error', t.value.noCopy((e as Error).message)) }

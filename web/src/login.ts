@@ -1,12 +1,14 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from './api.ts'
 import { t } from './lang.ts'
 
 /** The Claude account in use. `account` only comes to the computer that runs the app. */
-export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
+export interface Login { status: 'ready' | 'signed-out' | 'missing'; local: boolean; guest?: true; signIn: 'none' | 'waiting' | 'done' | 'failed'; url?: string; account?: { email: string; plan: string } }
 
 /** Shared, because the bar at the bottom and the notice on the page show the same sign-in. Null until known. */
 export const login = ref<Login | null>(null)
+/** Came by a shared link: everything but Claude, the account and deleting. */
+export const guest = computed(() => !!login.value?.guest)
 export const loginError = ref('')
 export const loginBusy = ref(false)
 /** Just signed in: true for a moment, so that the page can say so. */

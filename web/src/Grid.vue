@@ -3,16 +3,17 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, useTemplateR
 import { cellName, colName, rectName } from '../../shared/a1.ts'
 import { splitDelimited } from '../../shared/delimited.ts'
 import { display, editable, typedNumber } from '../../shared/format.ts'
-import type { CellView, Change, ChartAt, ChartView, Rect, TabInfo } from '../../shared/types.ts'
+import type { CellView, Change, ChartAt, ChartView, Person, Rect, TabInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import ChartLayer from './ChartLayer.vue'
-import { t } from './lang.ts'
+import { copyText } from './clipboard.ts'
+import { personName, t } from './lang.ts'
 import { rowMap, rowTops } from './rows.ts'
 import { darkFill, darkText } from './shade.ts'
 import TableMenu from './TableMenu.vue'
 import { dark } from './theme.ts'
 
-const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean }>()
+const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean; readonly: boolean; people: Person[] }>()
 const emit = defineEmits<{ select: [Rect]; error: [string] }>()
 
 const ROW = 28, LOWEST = 21, NARROWEST = 30, WIDTH = 110, WIDEST = 260, CR = 100, CC = 40
@@ -21,7 +22,7 @@ const editor = useTemplateRef<HTMLInputElement[]>('editor')
 const view = reactive({ top: 0, left: 0, w: 1200, h: 800 })
 const anchor = reactive({ r: 0, c: 0 })
 const focus = reactive({ r: 0, c: 0 })
-const editing = ref<{ r: number; c: number; text: string } | null>(null)
+const editing = ref<{ r: number; c: number; text: string; was: string } | null>(null)
 const chunks = reactive(new Map<string, { version: number; cells: CellView[][]; needs: number[] }>())
 const loading = new Set<string>()
 
@@ -164,7 +165,17 @@ watch(() => props.tab.name, () => { chunks.clear(); grip = null; sizing.value = 
 watch(map, m => { if (!m.shows(anchor.r) || !m.shows(focus.r)) pick(m.at(m.of(anchor.r)), anchor.c) })
 watch([shownRows, shownCols, () => props.version, () => props.tab.name], load, { immediate: true, flush: 'post' })
 watch(sel, x => emit('select', x), { immediate: true })
-watch(() => props.locked, on => { if (on) { editing.value = null; menu.value = null } })
+watch(() => props.locked || props.readonly, on => { if (on) { editing.value = null; menu.value = null } })
+
+/** Where the others are in this tab. What they selected can be past the end of the sheet here, or hidden by a filter. */
+const others = computed(() => props.people.flatMap(p => {
+  if (p.at?.tab !== props.tab.name) return []
+  const x = p.at.range
+  if (x.r1 >= rows.value || x.c1 >= cols.value) return []
+  const top = topOf(x.r1), left = lefts.value[x.c1]
+  const height = topOf(Math.min(x.r2, rows.value - 1) + 1) - top, width = lefts.value[Math.min(x.c2, cols.value - 1) + 1] - left
+  return height > 0 ? [{ n: p.n, name: personName(p), low: top === 0, style: { transform: `translate(${left}px, ${top + ROW}px)`, width: `${width}px`, height: `${height}px` } }] : []
+}))
 
 const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r * .299 + g * .587 + b * .114 }
 const here = computed(() => props.changes.filter(x => x.tab === props.tab.name && x.chart === undefined))
@@ -245,7 +256,8 @@ function pickRow(r: number, extend: boolean) { if (!extend) { anchor.r = r; anch
 
 function busy() {
   if (props.locked) emit('error', t.value.server.busy)
-  return props.locked
+  else if (props.readonly) emit('error', t.value.server.readOnly)
+  return props.locked || props.readonly
 }
 let grip: { at: number; px: number } | null = null
 /** Dragging one of several whole columns or rows that are selected resizes them all. */
@@ -279,7 +291,7 @@ function letGo() { if (grip) { grip = null; sizing.value = null } }
 async function edit(r: number, c: number, text = editable(cell(r, c))) {
   if (busy()) return
   pick(r, c)
-  editing.value = { r, c, text }
+  editing.value = { r, c, text, was: editable(cell(r, c)) }
   await nextTick()
   editor.value?.[0]?.focus({ preventScroll: true })
   editor.value?.[0]?.select()
@@ -289,7 +301,8 @@ async function save(move = 0) {
   if (!e) return
   editing.value = null
   scroller.value?.focus({ preventScroll: true })
-  if (e.text !== editable(cell(e.r, e.c))) {
+  // Compared with what was there when it opened: someone else may have changed the cell since, and leaving it alone must not undo that.
+  if (e.text !== e.was) {
     try { await api('PUT', `/books/${props.book}/cell`, { tab: props.tab.name, r: e.r, c: e.c, text: typedNumber(e.text, lang) }) } catch (x) { emit('error', (x as Error).message) }
   }
   if (move) { pick(step(e.r, move), e.c); reveal(focus.r, focus.c) }
@@ -307,7 +320,7 @@ async function copy() {
     const all = await api<{ cells: CellView[][] }>('GET', query(x))
     const cells = all.cells.filter((_, i) => map.value.shows(x.r1 + i))
     const text = cells.map(r => r.map(v => { const s = display(v, lang); return /[\t\n"]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }).join('\t')).join('\n')
-    await navigator.clipboard.writeText(text)
+    await copyText(text)
     copied = { text, rows: cells.map(r => r.map(v => editable({ ...v, f: undefined }))) }
   } catch (e) { emit('error', t.value.noCopy((e as Error).message)) }
 }
@@ -396,11 +409,13 @@ async function reach() {
 }
 watch(charts, reach)
 async function show(x: Change) { await nextTick(); if (x.chart !== undefined) { wanted = x.chart; return reach() } pick(step(x.r1, 0), x.c1); reveal(focus.r, focus.c) }
-defineExpose({ show })
+/** Scrolls to a place without changing the selection. */
+async function visit(x: Rect) { await nextTick(); reveal(x.r1, x.c1) }
+defineExpose({ show, visit })
 </script>
 
 <template>
-  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" class="content" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button><button type="button" class="btn quiet toggle" :aria-pressed="!!table" :title="table ? t.tableOff : t.tableOn" @click="toggleTable">{{ t.table }}</button></div>
+  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" class="content" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button><span v-if="readonly" class="hint">{{ t.team.readOnly }}</span><button v-else type="button" class="btn quiet toggle" :aria-pressed="!!table" :title="table ? t.tableOff : t.tableOn" @click="toggleTable">{{ t.table }}</button></div>
   <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
     <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${tops.top(places) + ROW}px` }">
       <div class="heads" role="row">
@@ -419,6 +434,7 @@ defineExpose({ show })
           <div v-else :id="`cell-${r}-${c}`" class="cell" role="gridcell" :aria-selected="inside(r, c)" :title="cell(r, c).f" v-bind="look(r, c)" @pointerdown="down($event, r, c)" @pointerenter="over(r, c)" @dblclick="edit(r, c)"><span v-if="spill(r, c)" class="spill" :style="{ maxWidth: `${spill(r, c)}px` }">{{ shown(r, c) }}</span><template v-else>{{ shown(r, c) }}</template><button v-if="isHead(r, c)" type="button" class="thmenu" tabindex="-1" :data-menu="cellName(r, c)" :class="{ on: filteredBy(r, c) }" :aria-label="t.columnMenu(shown(r, c) || colName(c), filteredBy(r, c))" aria-haspopup="dialog" @pointerdown.stop @dblclick.stop @click="openMenu(r, c, $event.currentTarget as Element)">v</button></div>
         </template>
       </div>
+      <div v-for="p in others" :key="p.n" class="other" :class="{ low: p.low }" :data-person="(p.n - 1) % 6 + 1" :style="p.style" aria-hidden="true"><span>{{ p.name }}</span></div>
       <ChartLayer v-if="charts.length" :book="book" :tab="tab.name" :version="version" :charts="charts" :changed="newCharts" :place="chartPlace" :find="chartFind" :seen="view" :busy="busy" @error="emit('error', $event)" @leave="scroller?.focus()" />
     </div>
   </div>

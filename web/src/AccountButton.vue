@@ -3,13 +3,15 @@ import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { t } from './lang.ts'
 import { login, loginBusy, loginError, signOut, startLogin } from './login.ts'
 import LoginNotice from './LoginNotice.vue'
+import { team } from './session.ts'
 
 defineOptions({ inheritAttrs: false })
 const dialog = useTemplateRef('dialog')
 const opened = ref(false)
 const waiting = computed(() => login.value?.signIn === 'waiting')
 const ready = computed(() => login.value?.status === 'ready')
-const label = computed(() => (waiting.value ? t.value.accountWaiting : ready.value ? t.value.accountIn : t.value.accountOut))
+/** In team mode there is another account beside it, so this one says whose it is. */
+const label = computed(() => (team.value ? t.value.accountTitle : waiting.value ? t.value.accountWaiting : ready.value ? t.value.accountIn : t.value.accountOut))
 const plan = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 
 async function open() {

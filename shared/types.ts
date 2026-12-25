@@ -99,6 +99,30 @@ export interface Snapshot {
   nextChart?: number
 }
 
+/** Who did something. The id is the same in every tab of a browser, and says nothing about the secret it comes from. */
+export interface Author { id: string; name: string
+  /** A program. In personal mode it only gave its name, which is a label and not a proof. In team mode it has a key. */
+  agent?: true }
+/** Someone with the workbook open, one for each tab of a browser. `n` is the lowest number free, and gives the colour. Without a chosen name, it is `Guest n`. */
+export interface Person extends Author { n: number; at?: { tab: string; range: Rect } }
+
+/** Someone who can come in when team mode is on. */
+export interface Account { id: number; name: string; kind: 'person' | 'agent'; admin: boolean; status: 'invited' | 'active' | 'cancelled' }
+/** Whether there are accounts, and whose this one is. */
+export interface SessionState { team: boolean; account: Account | null }
+
+/** What someone can do with a workbook: open and export it, change it, or also decide who else can. */
+export type Role = 'read' | 'edit' | 'manage'
+/** Who can open a workbook. `team` is every person, but not the agents. */
+export interface AccessState { team: Role | null; accounts: (Pick<Account, 'id' | 'name' | 'kind' | 'admin'> & { role: Role | null })[] }
+export type LogEvent = 'team-on' | 'team-off' | 'signed-in' | 'sign-in-failed' | 'key-failed' | 'signed-out' | 'joined' | 'password-changed'
+  | 'account-added' | 'account-renewed' | 'account-cancelled' | 'access' | 'opened' | 'exported' | 'renamed' | 'deleted'
+/** `who` is null for the command on the computer and for whoever is not known. `subject` is the account that was changed, or the old name of a workbook.
+ * In `access`, no subject is the whole team, and no role means it was taken away. In the events of accounts, `manage` is an administrator. */
+export interface LogEntry { id: number; at: number; event: LogEvent; who: { id: number; name: string } | null; book: { id: number; name: string } | null; subject: string | null; role: Role | null
+  /** Only for what failed. */
+  address: string | null }
+
 export interface Revision {
   id: number
   kind: 'import' | 'claude' | 'manual' | 'undo'
@@ -106,6 +130,8 @@ export interface Revision {
   /** Cells written, then cells whose result changed because of them. */
   changes: Change[]
   createdAt: number
+  /** For a request, the person who asked. Null when the app does not know, as in old workbooks. */
+  author: Author | null
 }
 
 /** What a web search brought back for one question. */
@@ -140,9 +166,12 @@ export interface Message {
   /** What was looked up on the web for this answer. */
   web: Finding[] | null
   createdAt: number
+  author: Author | null
 }
 
-export interface BookInfo { id: number; name: string; updatedAt: number }
+export interface BookInfo { id: number; name: string; updatedAt: number
+  /** What this account can do with it, in the list of team mode. */
+  role?: Role }
 
 export interface BookState extends BookInfo {
   version: number
@@ -160,3 +189,14 @@ export interface TurnState { phase: Phase }
 export type ServerEvent =
   | { type: 'state'; state: BookState }
   | { type: 'phase'; phase: Phase }
+  /** Which of the people is this tab. */
+  | { type: 'you'; n: number; id: string }
+  | { type: 'people'; people: Person[] }
+  /** What this account can do here, at first and whenever it changes. Only in team mode. */
+  | { type: 'role'; role: Role }
+  /** The workbook was deleted. */
+  | { type: 'gone' }
+
+/** Where another device can reach this computer. */
+export interface Address { ip: string; kind: 'network' | 'tailscale' }
+export type ShareState = { on: false } | { on: true; port: number; key: string; addresses: Address[] }
