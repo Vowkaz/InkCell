@@ -1,10 +1,11 @@
 import fastifyMultipart from '@fastify/multipart'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join, parse, resolve } from 'node:path'
 import { z } from 'zod'
-import type { Author, Rect } from '../shared/types.ts'
+import type { Account, Author, Rect, SessionState } from '../shared/types.ts'
+import { type Accounts, accountId, authorOf, cleanName, sessionCookie, sessionOf } from './accounts.ts'
 import { Books, UserError } from './books.ts'
 import { loginStatus, logOut } from './claude.ts'
 import { isPdf, MAX_PDF_BYTES, MAX_PDFS, type Pdf } from './documents.ts'
@@ -30,7 +31,7 @@ const AskBody = z.object({
   web: z.boolean().default(false),
 })
 
-const PersonName = z.string().max(200).transform(s => s.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 40).trim())
+const PersonName = z.string().max(200).transform(cleanName)
 const Secret = z.string().regex(/^[\w-]{16,64}$/)
 const Watcher = z.object({ tab: Secret, key: Secret, name: PersonName.default('') })
 /** Node reads headers as Latin-1, and most programs send UTF-8. */
@@ -38,6 +39,8 @@ function headerText(raw: string | string[] | undefined): string {
   const text = [raw ?? ''].flat()[0] ?? '', utf8 = Buffer.from(text, 'latin1').toString()
   return utf8.includes('\ufffd') ? text : utf8
 }
+const Password = z.string().max(200)
+const AccountBody = z.object({ name: PersonName.refine(Boolean), kind: z.enum(['person', 'agent']), admin: z.boolean().default(false) }).refine(x => x.kind === 'person' || !x.admin)
 /** A tab that says nothing for this long lost its connection without closing it, as a phone does out of range. */
 const SILENCE = 100_000
 
@@ -78,15 +81,45 @@ async function readForm(req: FastifyRequest): Promise<{ pdfs: Pdf[]; fields: Rec
 const GUEST_WRITES = new Set(['POST /api/books', 'PATCH /api/books/:id', 'POST /api/import', 'PUT /api/books/:id/cell',
   ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert', 'presence'].map(x => `POST /api/books/:id/${x}`)])
 
-/** `allowed` are the other names or addresses this server may be reached by, without the port. `sharePort` is where others come in while the owner shares. */
-export async function buildApp(dataDir: string, allowed: string[] = [], sharePort = 0): Promise<{ app: FastifyInstance; books: Books }> {
+/** What does not need an account in team mode, because it is how people come in. */
+const NO_ACCOUNT = new Set(['GET /api/session', 'POST /api/session', 'POST /api/invite'])
+/** What an account that is not of an administrator can do in team mode. Anything new stays closed to it until it is listed here. */
+const MEMBER_ROUTES = new Set([...GUEST_WRITES, 'DELETE /api/session', 'PUT /api/session/password', 'GET /api/login', 'GET /api/books',
+  ...['export', 'cells', 'charts', 'values', 'stats', 'events'].map(x => `GET /api/books/:id/${x}`)])
+
+/** `allowed` are the other names or addresses this server may be reached by, without the port. `sharePort` is where others come in while the owner shares.
+ * With `proxied`, a proxy on this computer says whose each request is. */
+export async function buildApp(dataDir: string, allowed: string[] = [], sharePort = 0, proxied = false): Promise<{ app: FastifyInstance; books: Books; accounts: Accounts; routes: string[] }> {
   const cwd = join(resolve(dataDir), 'claude')
   mkdirSync(cwd, { recursive: true })
   const store = new Store(join(resolve(dataDir), 'inkcell.db'))
-  const app = Fastify({ bodyLimit: 20 * 1024 * 1024, forceCloseConnections: true })
+  const app = Fastify({ bodyLimit: 20 * 1024 * 1024, requestTimeout: 600_000, forceCloseConnections: true })
   const books = new Books(store, cwd)
+  const { accounts } = store
+  const routes: string[] = []
+  app.addHook('onRoute', r => { routes.push(...[r.method].flat().filter(m => m !== 'HEAD').map(m => `${m} ${r.url}`)) })
+  /** The account of a request in team mode. A key counts over a cookie, and a wrong one is not ignored. */
+  const account = (req: FastifyRequest): Account | null => {
+    const { authorization, cookie } = req.headers
+    if (authorization !== undefined) return accounts.byKey(/^Bearer (\S+)$/i.exec(authorization)?.[1] ?? '')
+    return accounts.bySession(sessionOf(cookie))
+  }
+  /** Who each request was let in as, in team mode. */
+  const entered = new WeakMap<FastifyRequest, Account>()
+  const eras = new WeakMap<FastifyRequest, number>()
+  /** Whether the request could still come in as it did. A body or a stream can last much longer than the access. */
+  const still = (req: FastifyRequest) => {
+    const was = entered.get(req), now = was && account(req)
+    return accounts.era() === eras.get(req) && (!was || (now?.id === was.id && now.admin === was.admin))
+  }
+  const recheck = (req: FastifyRequest) => { if (!still(req)) throw new UserError('Sign in to InkCell first.', 401) }
+  const me = (req: FastifyRequest) => { const a = entered.get(req); return a && authorOf(a) }
   /** The person behind a request, if its tab said who it is, or the agent, if it gave its name. */
   const by = (req: FastifyRequest) => {
+    // Uploads are read by their routes, so this is the last moment before the change.
+    recheck(req)
+    const known = me(req)
+    if (known) return known
     const tab = books.author(req.headers['x-inkcell-tab'])
     if (tab) return tab
     const name = PersonName.parse(headerText(req.headers['x-inkcell-agent']).slice(0, 200))
@@ -94,6 +127,8 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   }
   const signIn = new SignIn(cwd)
   const share = new Share((req, res) => app.routing(req, res), sharePort)
+  /** A change of mode ends the sharing for good: the old link does not come back with the old mode. */
+  let shareEra = accounts.era()
   const isGuest = (req: FastifyRequest) => share.isGuest(req.raw)
   app.addHook('preClose', async () => { await Promise.all([share.stop(), books.shutdown(), signIn.cancel()]) })
   app.addHook('onClose', async () => { store.close() })
@@ -103,7 +138,10 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   app.addHook('onRequest', async (req, reply) => {
     const { origin, host = '' } = req.headers
     const sameSite = !origin || origin === `http://${host}`
+    const team = accounts.on()
+    eras.set(req, accounts.era())
     if (isGuest(req)) {
+      if (team || accounts.era() !== shareEra) return reply.code(403).send({ error: 'Sharing is off in team mode.' })
       const { here, pass } = share.known(req.raw)
       if (!here || !sameSite) return reply.code(403).send({ error: 'Not allowed.' })
       const url = req.routeOptions.url ?? ''
@@ -114,7 +152,18 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     }
     const known = LOCAL.test(host) || allowed.includes(host.replace(/:\d+$/, '').toLowerCase())
     if (!known || (origin && origin !== `http://${host}` && origin !== `https://${host}`)) return reply.code(403).send({ error: 'Not allowed.' })
+    // The page itself has nothing of anyone, and it is where people sign in.
+    const url = req.routeOptions.url ?? ''
+    if (!team || !url.startsWith('/api/')) return
+    reply.header('cache-control', 'no-store')
+    const route = `${req.method === 'HEAD' ? 'GET' : req.method} ${url}`, who = account(req)
+    if (who) entered.set(req, who)
+    if (NO_ACCOUNT.has(route)) return
+    if (!who) return reply.code(401).send({ error: 'Sign in to InkCell first.' })
+    if (!who.admin && !MEMBER_ROUTES.has(route)) return reply.code(403).send({ error: 'Only an administrator can do that.' })
   })
+  // Again once the body is here.
+  app.addHook('preHandler', async req => recheck(req))
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
     const status = e instanceof UserError ? e.status : (e.statusCode ?? 500)
@@ -125,15 +174,51 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
 
   await app.register(fastifyMultipart, { limits: { fileSize: 50 * 1024 * 1024, files: 1 } })
 
+  const state = (who: Account | null): SessionState => ({ team: accounts.on(), account: who })
+  const teamOnly = async () => { if (!accounts.on()) throw new UserError('Team mode is off.', 404) }
+  /** Behind a proxy on this computer, everyone has its address, and it says whose it was. */
+  const address = (req: FastifyRequest) => {
+    const from = req.socket.remoteAddress ?? '', last = [req.headers['x-forwarded-for'] ?? ''].flat().at(-1)!.split(',').at(-1)!.trim()
+    return (proxied && /^(::1|(::ffff:)?127\.)/.test(from) && last.slice(0, 64)) || from
+  }
+  const enter = (req: FastifyRequest, reply: FastifyReply, token: string) => {
+    const secure = !!req.headers.origin?.startsWith('https://') || req.headers['x-forwarded-proto'] === 'https'
+    return reply.header('set-cookie', sessionCookie(token, secure))
+  }
+  app.get('/api/session', async req => state(entered.get(req) ?? null))
+  app.post('/api/session', { onRequest: teamOnly }, async (req, reply) => {
+    const b = z.object({ name: z.string().max(200), password: Password }).parse(req.body)
+    const token = await accounts.signIn(b.name, b.password, address(req))
+    enter(req, reply, token)
+    return state(accounts.bySession(token))
+  })
+  app.delete('/api/session', { onRequest: teamOnly }, async (req, reply) => { accounts.signOut(sessionOf(req.headers.cookie)); return enter(req, reply, '').code(204).send() })
+  app.put('/api/session/password', { onRequest: teamOnly }, async (req, reply) => {
+    const b = z.object({ old: Password, password: Password }).parse(req.body)
+    await accounts.changePassword(entered.get(req)!, b.old, b.password, address(req), sessionOf(req.headers.cookie))
+    return reply.code(204).send()
+  })
+  app.post('/api/invite', { onRequest: teamOnly }, async (req, reply) => {
+    const b = z.object({ code: z.string().max(200), password: Password }).parse(req.body)
+    const token = await accounts.accept(b.code.trim(), b.password)
+    enter(req, reply, token)
+    return state(accounts.bySession(token))
+  })
+  app.get('/api/accounts', { onRequest: teamOnly }, async () => accounts.list())
+  app.post('/api/accounts', { onRequest: teamOnly }, async req => { const b = AccountBody.parse(req.body); return accounts.add(b.name, b.kind, b.admin) })
+  app.post('/api/accounts/:id/renew', { onRequest: teamOnly }, async req => accounts.renew(Id.parse(req.params).id))
+  app.delete('/api/accounts/:id', { onRequest: teamOnly }, async (req, reply) => { const { id } = Id.parse(req.params); accounts.cancel(id); books.cancelBy(accountId(id)); return reply.code(204).send() })
+
   app.get('/api/login', async req => {
-    if (isGuest(req)) return { status: 'ready', local: false, guest: true, signIn: 'none' }
+    // Only administrators ask Claude in team mode, so for the others it is as for a guest.
+    if (isGuest(req) || entered.get(req)?.admin === false) return { status: 'ready', local: false, guest: true, signIn: 'none' }
     const local = isHere(req)
     const now = local ? signIn.state() : { signIn: 'none' }
     const { status, account } = now.signIn === 'waiting' ? { status: 'signed-out' } as const : await loginStatus()
     // Others on the network do not get to know whose account it is.
     return { status, local, ...now, ...(local && account && { account }) }
   })
-  // There is no sign-in to the app itself, so someone on the network could change whose Claude account it uses.
+  // Without team mode there is no sign-in to the app itself, so someone on the network could change whose Claude account it uses.
   const here = async (req: FastifyRequest) => { if (isGuest(req) || !isHere(req)) throw new UserError('Signing in only works on the computer that runs InkCell.', 403) }
   app.post('/api/login', { onRequest: here }, async () => ({ url: await signIn.start() }))
   app.post('/api/login/code', { onRequest: here }, async (req, reply) => { await signIn.code(readCode(req.body)); return reply.code(204).send() })
@@ -143,7 +228,11 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     if (!await logOut()) throw new UserError('Could not sign out. Run `claude auth logout` in a terminal.', 502)
     return reply.code(204).send()
   })
-  const owner = async (req: FastifyRequest) => { if (isGuest(req) || !isHere(req)) throw new UserError('Sharing only works on the computer that runs InkCell.', 403) }
+  const owner = async (req: FastifyRequest) => { if (accounts.on()) throw new UserError('Sharing is off in team mode.', 403)
+    if (isGuest(req) || !isHere(req)) throw new UserError('Sharing only works on the computer that runs InkCell.', 403)
+    const era = accounts.era()
+    if (era !== shareEra) { await share.stop(); shareEra = era }
+  }
   app.get('/api/share', { onRequest: owner }, async () => share.state())
   app.post('/api/share', { onRequest: owner }, async () => { await share.start(); return share.state() })
   app.put('/api/share', { onRequest: owner }, async () => { share.renew(); return share.state() })
@@ -280,21 +369,23 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     const tab = Secret.parse(req.headers['x-inkcell-tab'])
     const mark = heard.get(tab)
     if (mark) mark.at = Date.now()
-    books.presence(id, tab, name, at)
+    books.presence(id, tab, name, at, me(req))
     return reply.code(204).send()
   })
   app.get('/api/books/:id/events', (req, reply) => {
     const { id } = Id.parse(req.params)
-    const who = (req.query as { tab?: string }).tab === undefined ? undefined : Watcher.parse(req.query)
+    const who = (req.query as { tab?: string }).tab === undefined ? undefined : { ...Watcher.parse(req.query), account: me(req) }
+    // Connections also close after the database, when the app stops.
+    const inside = () => store.isOpen && still(req)
     books.state(id)
     reply.hijack()
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     const mark = { at: Date.now() }
     if (who) heard.set(who.tab, mark)
-    const stop = books.watch(id, e => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`), who)
+    const stop = books.watch(id, e => { if (inside()) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`); else reply.raw.destroy() }, who)
     const beat = setInterval(() => {
       // Whoever is still there connects again by itself.
-      if (who && Date.now() - mark.at > SILENCE) reply.raw.destroy()
+      if ((who && Date.now() - mark.at > SILENCE) || !inside()) reply.raw.destroy()
       else reply.raw.write(': ping\n\n')
     }, 25_000)
     reply.raw.on('close', () => { clearInterval(beat); stop(); if (who && heard.get(who.tab) === mark) heard.delete(who.tab) })
@@ -302,5 +393,5 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
 
   const dist = resolve(import.meta.dirname, '../dist')
   if (existsSync(dist)) await app.register(fastifyStatic, { root: dist })
-  return { app, books }
+  return { app, books, accounts, routes }
 }

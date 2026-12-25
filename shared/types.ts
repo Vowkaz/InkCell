@@ -101,10 +101,15 @@ export interface Snapshot {
 
 /** Who did something. The id is the same in every tab of a browser, and says nothing about the secret it comes from. */
 export interface Author { id: string; name: string
-  /** A program that gave its name. It is a label, not a proof of who it is. */
+  /** A program. In personal mode it only gave its name, which is a label and not a proof. In team mode it has a key. */
   agent?: true }
 /** Someone with the workbook open, one for each tab of a browser. `n` is the lowest number free, and gives the colour. Without a chosen name, it is `Guest n`. */
 export interface Person extends Author { n: number; at?: { tab: string; range: Rect } }
+
+/** Someone who can come in when team mode is on. */
+export interface Account { id: number; name: string; kind: 'person' | 'agent'; admin: boolean; status: 'invited' | 'active' | 'cancelled' }
+/** Whether there are accounts, and whose this one is. */
+export interface SessionState { team: boolean; account: Account | null }
 
 export interface Revision {
   id: number
