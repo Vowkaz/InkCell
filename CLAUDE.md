@@ -42,9 +42,10 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `npm test` e `npm run typecheck`: rode os dois antes de dar algo por pronto
 - `npm run build`: só a interface, para `dist/`
 - `npx tsx scripts/tokens.ts`: gera `web/src/tokens.css`; rode depois de mudar `tokens.json`
+- `npm run team -- on NOME`: liga o modo equipe e mostra o convite do primeiro administrador; `invite NOME`, `off` e, sem nada, o estado
 - `npm run probe`: confere se o `claude` real edita uma planilha. Gasta um pouco do plano.
 
-`PORT` muda a porta, `INKCELL_DATA` a pasta de dados (padrão `~/.local/share/inkcell`) e `INKCELL_CLAUDE_BIN` o executável do Claude. `INKCELL_HOST` e `INKCELL_ALLOWED_HOSTS` abrem o servidor para a rede.
+`PORT` muda a porta, `INKCELL_DATA` a pasta de dados (padrão `~/.local/share/inkcell`) e `INKCELL_CLAUDE_BIN` o executável do Claude. `INKCELL_HOST` e `INKCELL_ALLOWED_HOSTS` abrem o servidor para a rede. `INKCELL_PROXY=1` diz que há um proxy na própria máquina, e só então o limite de tentativas usa o `X-Forwarded-For` dele.
 
 ## Onde fica cada coisa
 
@@ -64,6 +65,9 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/chart-look.ts`: o que a tela precisa para desenhar um gráfico. `server/chart-report.ts`: como o Claude o vê e confere
 - `server/data-dir.ts`: a pasta dos dados. O app se chamava Sheets: a pasta antiga (`~/.local/share/sheets`) e o banco (`sheets.db`) ganham o nome novo uma vez, e só com o app antigo fechado.
 - `server/share.ts`: a segunda porta, aberta só pelo botão `[ compartilhar ]`, com a chave do link e o cookie dos convidados. O que um convidado pode mudar está em `GUEST_WRITES`, em `server/app.ts`
+- `server/accounts.ts`: modo equipe, com contas, convites, sessões, chaves de agentes e limite de tentativas. `server/team.ts` é o comando que liga e desliga. `docs/team.md` é o guia de quem instala
+- `server/access.ts`: quem pode ler, editar ou administrar cada planilha no modo equipe. `server/log.ts`: o registro de acessos, guardado por um ano
+- `web/src/session.ts`: a conta desta aba no modo equipe. `Enter.vue` é a entrada e o convite, `Team.vue` as contas e o registro, `AccessDialog.vue` quem abre a planilha e `MyAccount.vue` a troca de senha
 - `web/src/me.ts`: o nome e os códigos desta aba e deste navegador. `People.vue` mostra os outros no topo, e `Grid.vue`, a seleção deles
 - `server/store.ts`, `server/files.ts`, `server/app.ts`: banco, importação e exportação, rotas HTTP
 - `shared/`: tipos, referências A1 e formatação, usados pelos dois lados
@@ -88,7 +92,15 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - Um pedido por planilha de cada vez.
 - **Várias pessoas, uma planilha só:** o servidor recebe as edições em ordem e avisa todos pelos eventos. Na mesma célula vale a última. Nada de CRDT: não há cópias para juntar.
 - **Os códigos da aba e do navegador são segredos:** os outros só recebem nome, número e o id derivado (`Person`). A presença fica só na memória; o autor vai na revisão e na mensagem.
-- **Nome de agente é etiqueta, não login:** vem no cabeçalho `X-InkCell-Agent` e serve para o histórico, o aviso ao desfazer e o topo. Nunca use para dar permissão.
+- **Nome de agente é etiqueta, não login:** fora do modo equipe, vem no cabeçalho `X-InkCell-Agent` e serve para o histórico, o aviso ao desfazer e o topo. Nunca use para dar permissão.
+- **Modo equipe exige identidade em toda rota `/api/`**, inclusive em `localhost`. As exceções estão em `NO_ACCOUNT`, e o que uma conta comum pode fazer, em `MEMBER_ROUTES` e, com o papel exigido na planilha, em `BOOK_ROUTES`, em `server/app.ts`. Rota nova nasce só da administração. O autor vem da conta, nunca do pedido.
+- **Só um comando na máquina liga ou desliga o modo equipe:** nunca crie uma rota para isso. O estado é lido do banco a cada pedido, porque o comando é outro processo. Cada mudança soma um em `era`, e nada que entrou antes dela continua valendo. O acesso é conferido de novo depois do corpo do pedido (`recheck`): rota que lê o envio por conta própria precisa chamar `by` depois de ler.
+- **Senha, convite, chave e sessão só ficam no banco como hash.** O que é secreto aparece uma vez, na resposta que o criou.
+- **Quem não tem acesso a uma planilha recebe a mesma resposta de uma que não existe.** Quem cria administra, a administração geral abre todas, e só ela apaga. "Toda a equipe" não inclui agentes, e um agente nunca administra: um texto que ele lê poderia mandá-lo abrir a planilha a outros.
+- **O registro de acessos nunca guarda** senhas, chaves, conteúdo de células nem o nome digitado numa entrada que falhou, se não for o de uma conta: há quem digite a senha no campo errado.
+- **O modo equipe recusa outros computadores sem HTTPS** (`isExposed`). O código do convite vai depois do `#`, que o navegador não manda ao servidor.
+- **A tela só esconde o que a conta não pode fazer:** quem decide é sempre o servidor. O papel chega pelo evento `role` e muda com a planilha aberta.
+- **No modo equipe, só a administração usa o Claude**, até que os termos da Anthropic sejam conferidos.
 - **Convidado só faz o que está na lista:** rota nova que muda algo fica fechada para ele até entrar em `GUEST_WRITES`. Claude, conta, apagar planilha e compartilhar são só do dono. Compartilhar nunca liga sozinho, nem depois de reiniciar.
 
 ## Interface

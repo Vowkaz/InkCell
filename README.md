@@ -60,7 +60,7 @@ The Claude that reads your workbook has no tools: it can only answer with text. 
 - With **Web** on, the search questions also leave your computer, and they can mention what is in your cells.
 - Claude Code keeps its own local record of the conversations, including the values read from PDFs, but not the PDFs themselves.
 
-**There is no sign-in.** Unless you share it, the app only answers your own computer, but any program running on it can read, change and delete your workbooks.
+**There is no sign-in**, unless you turn on [team mode](docs/team.md). Unless you share it, the app only answers your own computer, but any program running on it can read, change and delete your workbooks.
 
 ## Manage the service
 
@@ -76,7 +76,7 @@ On Linux with systemd:
 
 ## Use it with an AI agent
 
-An agent that runs commands on the same computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules. Several agents can work at once: each one gives its name, which shows in the history and next to the cells it changes. The name is only a label: any program on the computer has full access and could use another name.
+An agent that runs commands on the same computer can create and edit workbooks. Give it [docs/agent.md](docs/agent.md), which has the routes and the rules. Several agents can work at once: each one gives its name, which shows in the history and next to the cells it changes. The name is only a label: any program on the computer has full access and could use another name. In [team mode](docs/team.md), each agent has a key instead.
 
 ## Edit with other people
 
@@ -94,6 +94,10 @@ The link works on your own network, and the connection is not encrypted. For som
 1. Install Tailscale on this computer and sign in.
 2. The other person does the same, and you [share this computer with them](https://tailscale.com/kb/1084/sharing) in the Tailscale admin console.
 3. Open **Share** and choose **Anywhere, with Tailscale**.
+
+## For a company
+
+In team mode, each person has an account and each agent a key, every workbook has its own access, and a log says who opened or exported what. It takes one command on the computer that runs InkCell, and HTTPS for the others. See [docs/team.md](docs/team.md).
 
 ## Use it from your phone
 
@@ -118,6 +122,7 @@ The connection is not encrypted, and anyone who reaches the port can use your wo
 | `INKCELL_CLAUDE_BIN` | The `claude` command to run | `claude` |
 | `INKCELL_HOST` | Address the server listens on | `127.0.0.1` |
 | `INKCELL_ALLOWED_HOSTS` | Other names or addresses you open it by, separated by commas | none |
+| `INKCELL_PROXY` | `1` when a proxy on this computer sends the requests, as in [team mode](docs/team.md#https) | none |
 
 ## Development
 

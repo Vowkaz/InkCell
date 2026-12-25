@@ -13,7 +13,7 @@ import { darkFill, darkText } from './shade.ts'
 import TableMenu from './TableMenu.vue'
 import { dark } from './theme.ts'
 
-const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean; people: Person[] }>()
+const props = defineProps<{ book: number; tab: TabInfo; version: number; changes: Change[]; locked: boolean; readonly: boolean; people: Person[] }>()
 const emit = defineEmits<{ select: [Rect]; error: [string] }>()
 
 const ROW = 28, LOWEST = 21, NARROWEST = 30, WIDTH = 110, WIDEST = 260, CR = 100, CC = 40
@@ -165,7 +165,7 @@ watch(() => props.tab.name, () => { chunks.clear(); grip = null; sizing.value = 
 watch(map, m => { if (!m.shows(anchor.r) || !m.shows(focus.r)) pick(m.at(m.of(anchor.r)), anchor.c) })
 watch([shownRows, shownCols, () => props.version, () => props.tab.name], load, { immediate: true, flush: 'post' })
 watch(sel, x => emit('select', x), { immediate: true })
-watch(() => props.locked, on => { if (on) { editing.value = null; menu.value = null } })
+watch(() => props.locked || props.readonly, on => { if (on) { editing.value = null; menu.value = null } })
 
 /** Where the others are in this tab. What they selected can be past the end of the sheet here, or hidden by a filter. */
 const others = computed(() => props.people.flatMap(p => {
@@ -256,7 +256,8 @@ function pickRow(r: number, extend: boolean) { if (!extend) { anchor.r = r; anch
 
 function busy() {
   if (props.locked) emit('error', t.value.server.busy)
-  return props.locked
+  else if (props.readonly) emit('error', t.value.server.readOnly)
+  return props.locked || props.readonly
 }
 let grip: { at: number; px: number } | null = null
 /** Dragging one of several whole columns or rows that are selected resizes them all. */
@@ -414,7 +415,7 @@ defineExpose({ show, visit })
 </script>
 
 <template>
-  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" class="content" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button><button type="button" class="btn quiet toggle" :aria-pressed="!!table" :title="table ? t.tableOff : t.tableOn" @click="toggleTable">{{ t.table }}</button></div>
+  <div class="formula"><b>{{ rectName(sel) }}</b><button type="button" class="content" :aria-label="t.edit(cellName(anchor.r, anchor.c))" @click="editActive">{{ editable(cell(anchor.r, anchor.c)) }}</button><span v-if="readonly" class="hint">{{ t.team.readOnly }}</span><button v-else type="button" class="btn quiet toggle" :aria-pressed="!!table" :title="table ? t.tableOff : t.tableOn" @click="toggleTable">{{ t.table }}</button></div>
   <div ref="scroller" class="scroller grid" role="grid" tabindex="0" :aria-label="tab.name" :aria-rowcount="rows" :aria-colcount="cols" :aria-activedescendant="`cell-${focus.r}-${focus.c}`" @scroll.passive="measure" @keydown="key">
     <div class="canvas" :style="{ '--head': `${HEAD}px`, width: `${total}px`, height: `${tops.top(places) + ROW}px` }">
       <div class="heads" role="row">

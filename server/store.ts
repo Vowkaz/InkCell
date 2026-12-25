@@ -1,11 +1,17 @@
 import Database from 'better-sqlite3'
 import { gunzipSync, gzipSync } from 'node:zlib'
+import { Access } from './access.ts'
+import { Accounts } from './accounts.ts'
+import { Log } from './log.ts'
 import type { Author, BookInfo, Change, Finding, Message, Revision, Snapshot } from '../shared/types.ts'
 
 const KEEP_REVISIONS = 200
 
 export class Store {
   private db: Database.Database
+  readonly access: Access
+  readonly log: Log
+  readonly accounts: Accounts
 
   constructor(path: string) {
     this.db = new Database(path)
@@ -27,9 +33,13 @@ export class Store {
     const columns = this.db.pragma('table_info(messages)') as { name: string }[]
     if (!columns.some(c => c.name === 'script')) this.db.exec('ALTER TABLE messages ADD COLUMN script TEXT')
     if (!columns.some(c => c.name === 'web')) this.db.exec('ALTER TABLE messages ADD COLUMN web TEXT')
+    this.access = new Access(this.db)
+    this.log = new Log(this.db)
+    this.accounts = new Accounts(this.db, this.log)
   }
 
   close() { this.db.close() }
+  get isOpen() { return this.db.open }
 
   books(): BookInfo[] {
     return this.db.prepare('SELECT id, name, updated AS updatedAt FROM books ORDER BY updated DESC').all() as BookInfo[]

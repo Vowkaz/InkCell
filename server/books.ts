@@ -4,17 +4,20 @@ import type { Author, BookState, ChartAt, Doc, Filter, Finding, Message, Person,
 import { perform } from './agent.ts'
 import { chartName } from './chart-xml.ts'
 import { type Pdf, readPdfs } from './documents.ts'
+import { UserError } from './errors.ts'
 import type { Store } from './store.ts'
 import { Workbook } from './workbook.ts'
 
-export class UserError extends Error { constructor(message: string, readonly status = 400) { super(message) } }
+export { UserError }
 
-interface Turn extends TurnState { abort: AbortController; done: Promise<void> }
+interface Turn extends TurnState { by?: string; abort: AbortController; done: Promise<void> }
 interface Open { wb: Workbook; version: number; turn: Turn | null; listeners: Set<(e: ServerEvent) => void>; waiting: Waiting | null; people: Map<string, Person>; leaving: Map<string, NodeJS.Timeout> }
 /** How long an agent stays among the people after a change. It has no connection that says when it left. */
 const AGENT_STAYS = 60_000
 /** What a tab says of itself. `tab` and `key` are secrets: others only see what `Person` has. */
-export interface Visitor { tab: string; key: string; name: string }
+export interface Visitor { tab: string; key: string; name: string
+  /** The account, in team mode. It counts instead of the name and the key. */
+  account?: Author }
 /** What was read from PDFs, kept in memory until it is in the workbook. The PDFs themselves are not kept. */
 interface Waiting { docs: Doc[]; failed: number; ask: Ask }
 
@@ -73,9 +76,9 @@ export class Books {
     if (who) {
       // The same tab, back before the old connection was given up.
       const n = this.number(o, who.tab)
-      me = { n, id: createHash('sha256').update(who.key).digest('hex').slice(0, 12), name: who.name || `Guest ${n}` }
+      me = who.account ? { n, ...who.account } : { n, id: createHash('sha256').update(who.key).digest('hex').slice(0, 12), name: who.name || `Guest ${n}` }
       o.people.set(who.tab, me)
-      this.remember(who.tab, me)
+      if (!who.account) this.remember(who.tab, me)
     }
     o.listeners.add(fn)
     fn({ type: 'state', state: this.state(id) })
@@ -111,14 +114,14 @@ export class Books {
   }
 
   /** Where someone is, and their name now. */
-  presence(id: number, tab: string, name: string, at: Person['at']) {
+  presence(id: number, tab: string, name: string, at: Person['at'], account?: Author) {
     const o = this.get(id), p = o.people.get(tab)
-    if (!p) return
-    const said = name || `Guest ${p.n}`
+    if (!p || (account && p.id !== account.id)) return
+    const said = account?.name ?? (name || `Guest ${p.n}`)
     if (p.name === said && JSON.stringify(p.at) === JSON.stringify(at)) return
     p.name = said
     p.at = at
-    this.remember(tab, p)
+    if (!account) this.remember(tab, p)
     this.meet(o)
   }
 
@@ -250,7 +253,7 @@ export class Books {
   ask(id: number, ask: Ask) {
     const o = this.idle(id)
     this.store.addMessage(id, { role: 'user', text: ask.text, status: 'ok', revisionId: null, author: ask.by })
-    this.start(id, o, 'writing', turn => this.run(id, o, turn, ask))
+    this.start(id, o, 'writing', ask.by, turn => this.run(id, o, turn, ask))
     this.visit(o, ask.by, ask.selection)
   }
 
@@ -266,7 +269,7 @@ export class Books {
     const o = this.idle(id)
     o.waiting = null
     this.store.addMessage(id, { role: 'user', text: `${ask.text}\n\n${pdfs.map(p => p.file).join('\n')}`, status: 'ok', revisionId: null, author: ask.by })
-    this.start(id, o, 'reading', async turn => {
+    this.start(id, o, 'reading', ask.by, async turn => {
       const { docs, failed } = await readPdfs(pdfs, { wish: ask.text, model: ask.model, cwd: this.cwd, signal: turn.abort.signal })
       if (turn.abort.signal.aborted) return this.answer(id, o, { text: 'Stopped. No changes were kept.', status: 'cancelled' })
       if (docs.length) o.waiting = { docs, failed: failed.length, ask }
@@ -283,8 +286,8 @@ export class Books {
     this.ask(id, { ...o.waiting.ask, by })
   }
 
-  private start(id: number, o: Open, phase: Turn['phase'], work: (turn: Turn) => Promise<void>) {
-    const turn: Turn = { abort: new AbortController(), phase, done: Promise.resolve() }
+  private start(id: number, o: Open, phase: Turn['phase'], by: Author | undefined, work: (turn: Turn) => Promise<void>) {
+    const turn: Turn = { by: by?.id, abort: new AbortController(), phase, done: Promise.resolve() }
     o.turn = turn
     turn.done = work(turn).catch(e => {
       console.error(e)
@@ -294,6 +297,8 @@ export class Books {
   }
 
   cancel(id: number) { this.get(id).turn?.abort.abort() }
+  /** Stops what someone asked, when they lose their access. */
+  cancelBy(author: string) { for (const o of this.open.values()) if (o.turn?.by === author) o.turn.abort.abort() }
   settled(id: number) { return this.get(id).turn?.done ?? Promise.resolve() }
 
   async shutdown() {

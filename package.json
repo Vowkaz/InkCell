@@ -10,6 +10,7 @@
     "dev": "npm run build && npm start",
     "build": "vite build web",
     "start": "tsx server/main.ts",
+    "team": "tsx server/team.ts",
     "test": "vitest run",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "probe": "tsx scripts/probe.ts"

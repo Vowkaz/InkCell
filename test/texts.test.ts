@@ -2,6 +2,23 @@ import { expect, it } from 'vitest'
 import { type Lang, texts, translate } from '../web/src/texts.ts'
 
 const messages = [
+  'In team mode, other computers need HTTPS. Ask an administrator for the right address.',
+  'Administrators can already open every workbook.',
+  'You can only read this workbook.',
+  'Only who manages this workbook can do that.',
+  'Only a person can manage a workbook.',
+  'Sign in to InkCell first.',
+  'Only an administrator can do that.',
+  'The name or the password is wrong.',
+  'Too many attempts. Wait 15 minutes and try again.',
+  'This invitation no longer works. Ask an administrator for a new one.',
+  'The password needs at least 10 characters.',
+  'There is already an account with that name.',
+  'This account does not exist.',
+  'This is the last administrator. Add another one first.',
+  'Team mode is off.',
+  'Sharing is off in team mode.',
+  'The current password is wrong.',
   'Done.', 'Stopped. No changes were kept.', 'No changes were kept.', 'Something went wrong in the app. No changes were kept.',
   'Claude did not return a script. Try again.', 'This needs the web. Turn on Web and send it again.', 'Nothing was found.', 'Not searched: a request can look up 5 questions.',
   'Claude asked for a web search too late, after writing the script. Send the request again.\n\nNo changes were kept.', 'This needs the web. Turn on Web and send it again.\n\nNo changes were kept.',
