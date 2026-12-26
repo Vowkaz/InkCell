@@ -4,7 +4,7 @@ import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it, vi } from 'vitest'
-import type { Account, ShareState } from '../shared/types.ts'
+import type { Account, LogEntry, ShareState } from '../shared/types.ts'
 import { accept, add, agent, base, call, cookieOf, ctx, dir, held, id, member, PASSWORD, revisions, signIn, team, watch, write } from './team-kit.ts'
 
 it('changes nothing while team mode is off, and no account can be prepared', async () => {
@@ -172,6 +172,48 @@ it('only believes the address of a proxy when told that there is one', async () 
   await team()
   const all = await Promise.all(Array.from({ length: 12 }, (_, i) => signIn('Ana', 'wrong wrong wrong', { 'x-forwarded-for': `10.0.0.${i}`, 'x-forwarded-proto': 'https' })))
   expect(all.filter(r => r.status === 429)).toHaveLength(2)
+})
+
+it('turns on and off from the page, with a password', async () => {
+  const on = (name: string, password = PASSWORD, headers = {}) => call('POST', '/api/team', { name, password }, headers)
+  const off = (headers: Record<string, string>, password = PASSWORD) => call('POST', '/api/team/off', { password }, headers)
+  expect(await (await call('GET', '/api/team')).json()).toEqual({ known: false })
+  expect((await off({})).status).toBe(404)
+  expect((await on('Ana', 'short')).status).toBe(400); expect((await on(' ')).status).toBe(400)
+  // Not at this computer.
+  expect((await on('Ana', PASSWORD, { 'x-forwarded-for': '10.0.0.1' })).status).toBe(403)
+  expect(ctx.accounts.on()).toBe(false); expect(ctx.accounts.list()).toEqual([])
+
+  const res = await on('Ana'), ana = cookieOf(res)
+  expect(await res.json()).toMatchObject({ team: true, account: { name: 'Ana', admin: true } })
+  expect(statSync(join(dir, 'inkcell.db')).mode & 0o777).toBe(0o600)
+  expect((await call('GET', '/api/books')).status).toBe(401); expect((await call('GET', '/api/books', undefined, ana)).status).toBe(200)
+  expect((await on('Eva', PASSWORD, ana)).status).toBe(409)
+
+  const bia = await member(ana), bot = await agent(ana)
+  expect((await off({})).status).toBe(401); expect((await off(bia.headers)).status).toBe(403); expect((await off(bot.headers)).status).toBe(403)
+  expect((await off(ana, 'wrong wrong wrong')).status).toBe(403); expect((await off({ ...ana, 'x-forwarded-for': '10.0.0.1', 'x-forwarded-proto': 'https' })).status).toBe(403)
+  expect(ctx.accounts.on()).toBe(true)
+  expect(await (await off(ana)).json()).toEqual({ team: false, account: null })
+  expect((await call('GET', '/api/books')).status).toBe(200)
+
+  // With a team from before, only one of its administrators turns it on again.
+  expect(await (await call('GET', '/api/team')).json()).toEqual({ known: true })
+  for (const [name, password] of [['Eva', PASSWORD], ['Bia', PASSWORD], ['Ana', 'wrong wrong wrong']] as const) expect((await on(name, password)).status, name).toBe(401)
+  expect(ctx.accounts.on()).toBe(false); expect(ctx.accounts.list()).toHaveLength(3)
+  const again = cookieOf(await on('ana'))
+  const log = await (await call('GET', '/api/log', undefined, again)).json() as LogEntry[]
+  expect(log.at(-1)).toMatchObject({ event: 'account-added', who: { name: 'Ana' }, subject: 'Ana' })
+  expect(log.filter(e => e.event.startsWith('team-')).map(e => [e.event, e.who?.name])).toEqual([['team-on', 'Ana'], ['team-off', 'Ana'], ['team-on', 'Ana']])
+}, 20_000)
+
+it('ends the shared link when the page turns team mode on, and no guest can', async () => {
+  const s = await (await call('POST', '/api/share')).json() as ShareState & { on: true }, door = `http://127.0.0.1:${s.port}`
+  const guest = cookieOf(await call('GET', `/join/${s.key}`, undefined, {}, door))
+  expect((await call('GET', '/api/team', undefined, guest, door)).status).toBe(403)
+  expect((await call('POST', '/api/team', { name: 'Eva', password: PASSWORD }, guest, door)).status).toBe(403)
+  expect((await call('POST', '/api/team', { name: 'Ana', password: PASSWORD })).status).toBe(200)
+  expect(ctx.books.store.share()).toBeNull()
 })
 
 it('forgets a first administrator typed wrong', async () => {

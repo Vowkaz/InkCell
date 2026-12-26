@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { chmodSync, existsSync } from 'node:fs'
 import type { Account, Author } from '../shared/types.ts'
 import { UserError } from './errors.ts'
 import type { Log } from './log.ts'
@@ -57,17 +58,11 @@ export class Accounts {
 
   /** Turns team mode on. The invitation is for the first administrator, and there is none if someone already is. */
   turnOn(name?: string): { name: string; invite: string } | null {
+    this.closeFiles()
     return this.db.transaction(() => {
       let made = null
-      if (!this.admins()) {
-        if (!name || !keyOf(name)) throw new UserError('Give the name of the first administrator.')
-        const old = this.find(name)
-        if (old?.kind === 'agent') throw new UserError('There is already an account with that name.', 409)
-        const id = old?.id ?? this.insert(name, 'person', true)
-        this.log.add(old ? 'account-renewed' : 'account-added', { subject: this.row(id).name, role: 'manage' })
-        // One invited before and never in may be a name typed wrong.
-        this.db.prepare('DELETE FROM invites WHERE account IN (SELECT id FROM accounts WHERE admin = 1)').run()
-        this.db.prepare('UPDATE accounts SET admin = (id = ?) WHERE admin = 1 OR id = ?').run(id, id)
+      if (!this.hasAdmin()) {
+        const id = this.first(name)
         made = { name: this.row(id).name, invite: this.invite(id) }
       }
       this.set('on')
@@ -75,13 +70,58 @@ export class Accounts {
     }).immediate()
   }
   turnOff() { this.db.transaction(() => this.set('off')).immediate() }
+
+  /** Turns it on from the page, and lets that person in. If there are administrators from before, only one of them can. */
+  async turnOnAs(name: string, password: string, address: string): Promise<string> {
+    const already = () => new UserError('Team mode is already on.', 409)
+    if (this.on()) throw already()
+    const known = this.hasAdmin(), row = known ? await this.check(name, password, address, 'enter') : null
+    if (known && !row?.admin) { this.log.add('sign-in-failed', { who: this.find(name), address }); throw new UserError('The name or the password is wrong.', 401) }
+    const sealed = known ? null : await this.newPassword(password)
+    this.closeFiles()
+    return this.db.transaction(() => {
+      // Something else may have turned it on, or made an administrator, while the password was being worked on.
+      if (this.on() || this.hasAdmin() !== known) throw already()
+      const id = row?.id ?? this.first(name, true)
+      if (sealed) {
+        this.db.prepare('UPDATE accounts SET secret = ?, cancelled = NULL WHERE id = ?').run(sealed, id)
+        this.db.prepare('DELETE FROM invites WHERE account = ?').run(id)
+      }
+      this.set('on', this.row(id))
+      return this.session(id)
+    }).immediate()
+  }
+  /** Turns it off from the page. The password is asked again, so an open session is not enough. */
+  async turnOffAs(me: Account, password: string, address: string) {
+    const row = await this.check(me.name, password, address, 'change')
+    if (!row?.admin) { this.log.add('sign-in-failed', { who: me, address }); throw new UserError('The current password is wrong.', 403) }
+    this.db.transaction(() => this.set('off', row)).immediate()
+  }
+
+  hasAdmin(): boolean { return !!this.admins() }
+  /** The account of the first administrator, new or from before, still without a way in. */
+  private first(name = '', byPage = false): number {
+    if (!keyOf(name)) throw new UserError('Give the name of the first administrator.')
+    const old = this.find(name)
+    if (old?.kind === 'agent') throw new UserError('There is already an account with that name.', 409)
+    const id = old?.id ?? this.insert(name, 'person', true)
+    this.log.add(old ? 'account-renewed' : 'account-added', { subject: this.row(id).name, role: 'manage', ...(byPage && { who: this.row(id) }) })
+    // One invited before and never in may be a name typed wrong.
+    this.db.prepare('DELETE FROM invites WHERE account IN (SELECT id FROM accounts WHERE admin = 1)').run()
+    this.db.prepare('UPDATE accounts SET admin = (id = ?) WHERE admin = 1 OR id = ?').run(id, id)
+    return id
+  }
+  /** Before the first secret goes in: other users of this computer could read the file. */
+  private closeFiles() {
+    for (const f of ['', '-wal', '-shm'].map(x => this.db.name + x)) if (existsSync(f)) chmodSync(f, 0o600)
+  }
   /** Sessions do not outlive a change of mode. */
-  private set(value: 'on' | 'off') {
+  private set(value: 'on' | 'off', who?: Row) {
     if (this.on() === (value === 'on')) return
     this.db.prepare("INSERT INTO settings (key, value) VALUES ('era', '1') ON CONFLICT (key) DO UPDATE SET value = value + 1").run()
     this.db.prepare("INSERT INTO settings (key, value) VALUES ('team', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(value)
     this.db.prepare('DELETE FROM sessions').run()
-    this.log.add(`team-${value}`)
+    this.log.add(`team-${value}`, { who })
   }
 
   /** A new invitation by name, for the command on the computer. */

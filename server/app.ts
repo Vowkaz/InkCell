@@ -257,7 +257,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   })
   // Again once the body is here.
   app.addHook('preHandler', async req => { recheck(req); noteOpening(req) })
-  app.addHook('onResponse', async req => { if (req.method !== 'GET' && /^\/api\/(session|invite|accounts|link|books\/:id\/(access|link))/.test(req.routeOptions.url ?? '')) for (const check of streams) check() })
+  app.addHook('onResponse', async req => { if (req.method !== 'GET' && /^\/api\/(session|team|invite|accounts|link|books\/:id\/(access|link))/.test(req.routeOptions.url ?? '')) for (const check of streams) check() })
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
     const status = e instanceof UserError ? e.status : (e.statusCode ?? 500)
@@ -342,6 +342,23 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     return reply.code(204).send()
   })
 
+  // The mode changes only at this computer. On needs an administrator from before, if there is one, and off always needs the password again.
+  const atHome = async (req: FastifyRequest) => { if (isGuest(req) || !isHere(req)) throw new UserError('Team mode only changes on the computer that runs InkCell.', 403) }
+  app.get('/api/team', { onRequest: atHome }, async () => ({ known: accounts.hasAdmin() }))
+  app.post('/api/team', { onRequest: atHome }, async (req, reply) => {
+    const b = z.object({ name: PersonName.refine(Boolean), password: Password }).parse(req.body)
+    const token = await accounts.turnOnAs(b.name, b.password, address(req))
+    enter(req, reply, token)
+    await share.stop()
+    await dismiss()
+    return state(accounts.bySession(token))
+  })
+  app.post('/api/team/off', { onRequest: [atHome, teamOnly] }, async (req, reply) => {
+    const b = z.object({ password: Password }).parse(req.body)
+    await accounts.turnOffAs(entered.get(req)!, b.password, address(req))
+    enter(req, reply, '')
+    return state(null)
+  })
   app.get('/api/login', async req => {
     // Only administrators ask Claude in team mode, so for the others it is as for a guest.
     const mine = claudeOf(req)

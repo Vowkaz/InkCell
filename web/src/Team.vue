@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
-import type { Account, LogEntry } from '../../shared/types.ts'
+import type { Account, LogEntry, SessionState } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { copyText } from './clipboard.ts'
 import { t, when } from './lang.ts'
+import { account, setSession, tellWindows } from './session.ts'
 
 const PAGE = 100
 const accounts = ref<Account[] | null>(null)
@@ -21,6 +22,9 @@ const copied = ref(false)
 const doubt = ref<{ who: Account; what: 'cancel' | 'key' } | null>(null)
 const secretBox = useTemplateRef('secretBox')
 const sure = useTemplateRef('sure')
+const offBox = useTemplateRef('offBox')
+const password = ref('')
+const offError = ref('')
 /** The link starts with the address of this page. */
 const here = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 type Made = { invite: string } | { key: string }
@@ -63,6 +67,18 @@ async function go() {
   if (what === 'key') await renew(who)
   else await attempt(async () => { await api('DELETE', `/accounts/${who.id}`); await load() })
 }
+function askOff() { offError.value = ''; offBox.value!.showModal() }
+async function turnOff() {
+  offError.value = ''
+  busy.value = true
+  try {
+    const now = await api<SessionState>('POST', '/team/off', { password: password.value })
+    location.hash = '#'
+    setSession(now)
+    tellWindows()
+  } catch (e) { offError.value = (e as Error).message }
+  busy.value = false
+}
 async function copy() {
   try { await copyText(secret.value!.text); copied.value = true } catch (e) { error.value = t.value.noCopy((e as Error).message) }
 }
@@ -98,6 +114,10 @@ onMounted(() => { document.title = `${t.value.team.title} - InkCell`; void attem
       </template>
       <div class="buttons"><button class="btn primary" :disabled="busy || !name.trim()">{{ t.team.add }}</button></div>
     </form>
+    <template v-if="here">
+      <h2 class="rule">{{ t.team.mode }}</h2>
+      <div class="buttons"><button type="button" class="btn danger" :disabled="busy" @click="askOff">{{ t.team.turnOff }}</button></div>
+    </template>
     <h2 class="rule">{{ t.team.log }}</h2>
     <ul class="versions"><li v-for="x in lines" :key="x.id"><div><strong>{{ x.text }}</strong><small>{{ x.small }}</small></div></li></ul>
     <button v-if="older" type="button" class="btn" :disabled="busy" @click="more">{{ t.team.more }}</button>
@@ -115,6 +135,17 @@ onMounted(() => { document.title = `${t.value.team.title} - InkCell`; void attem
         <p>{{ doubt && (doubt.what === 'key' ? t.team.keyBody(doubt.who.name) : t.team.cancelBody(doubt.who.name)) }}</p>
         <div class="choices"><button type="button" class="btn" @click="sure!.close()">{{ t.cancel }}</button><button type="button" class="btn danger" @click="go">{{ doubt?.what === 'key' ? t.team.newKey : t.team.cancelYes }}</button></div>
       </div>
+    </dialog>
+    <dialog ref="offBox" aria-labelledby="team-off" @close="password = ''">
+      <header><h2 id="team-off" class="rule">{{ t.team.turnOff }}</h2></header>
+      <form class="body signin" @submit.prevent="turnOff">
+        <p>{{ t.team.turnOffBody }}</p>
+        <p v-if="offError" class="notice" role="alert">{{ offError }}</p>
+        <input class="sr" type="text" autocomplete="username" :value="account?.name" tabindex="-1" aria-hidden="true" readonly>
+        <label>{{ t.team.oldPassword }}<input v-model="password" class="field" type="password" autocomplete="current-password" maxlength="200" required autofocus aria-describedby="team-off-note"></label>
+        <p id="team-off-note" class="hint">{{ t.team.turnOffForgot }}</p>
+        <div class="choices"><button type="button" class="btn" @click="offBox!.close()">{{ t.cancel }}</button><button class="btn danger" :disabled="busy">{{ t.team.turnOff }}</button></div>
+      </form>
     </dialog>
   </main>
 </template>

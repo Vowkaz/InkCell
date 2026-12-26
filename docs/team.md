@@ -10,13 +10,21 @@ What to know first:
 
 ## Turn it on
 
-In the folder of the code, as the user that runs InkCell:
+On the computer that runs InkCell, open it at `localhost`, click **Turn on team mode** at the bottom of the page, and choose your name and password. You are the first administrator.
+
+If there was a team before, sign in there as one of its administrators.
+
+To go back to personal mode, an administrator opens **Team** on that same computer, clicks **Turn off team mode** and types the password again.
+
+### With a command
+
+It does the same, for a computer without a screen or when no administrator remembers the password. In the folder of the code, as the user that runs InkCell:
 
 ```sh
 npm run team -- on Ana
 ```
 
-It shows an invitation for Ana, the first administrator. There is no need to restart. If you chose the folder of the workbooks with `INKCELL_DATA`, or another `PORT`, put the same ones before the command.
+It shows an invitation for Ana. There is no need to restart. If you chose the folder of the workbooks with `INKCELL_DATA`, or another `PORT`, put the same ones before the command.
 
 | To | Run |
 | --- | --- |
