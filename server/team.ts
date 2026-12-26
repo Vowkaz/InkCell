@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { dataDir } from './data-dir.ts'
@@ -14,7 +14,7 @@ const [action = 'status', ...rest] = process.argv.slice(2)
 const name = rest.join(' ').trim()
 const give = (who: string, code: string) => console.log(`Invitation for ${who}. It works once, for 72 hours:\n\n  ${code}\n\nOn this computer, open http://localhost:${process.env.PORT ?? 4680}/#invite-${code}\n`)
 
-/** Only whoever can run commands on the computer decides the mode, so there is no route for it. */
+/** The page turns the mode on and off too, with a password. This is also the way out when no administrator remembers theirs. */
 function run() {
   if (!['on', 'off', 'invite', 'status'].includes(action) || (action === 'invite' && !name)) throw new Error(USAGE)
   const dir = dataDir(homedir(), process.env), file = join(dir, 'inkcell.db')
@@ -22,8 +22,6 @@ function run() {
   const store = new Store(file), { accounts } = store
   try {
     if (action === 'on') {
-      // Before the first secret goes in: other users of this computer could read the file.
-      for (const f of [file, `${file}-wal`, `${file}-shm`]) if (existsSync(f)) chmodSync(f, 0o600)
       const made = accounts.turnOn(name)
       console.log('Team mode is on. Every request now needs an account, also on this computer.')
       if (made) give(made.name, made.invite)

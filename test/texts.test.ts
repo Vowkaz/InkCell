@@ -16,7 +16,7 @@ const messages = [
   'There is already an account with that name.',
   'This account does not exist.',
   'This is the last administrator. Add another one first.',
-  'Team mode is off.',
+  'Team mode is off.', 'Team mode is already on.', 'Team mode only changes on the computer that runs InkCell.',
   'Sharing is off in team mode.',
   'The current password is wrong.',
   'Done.', 'Stopped. No changes were kept.', 'No changes were kept.', 'Something went wrong in the app. No changes were kept.',

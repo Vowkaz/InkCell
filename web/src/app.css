@@ -198,7 +198,7 @@ dialog .choices { display: flex; justify-content: flex-end; gap: var(--space-2);
   .settings { padding: 0 var(--space-2); }
   .settings > div { gap: 0; }
   /* The bar may take two rows. */
-  .home { padding-bottom: calc(2 * var(--foot)); }
+  .home { padding-bottom: calc(3 * var(--foot)); }
   .booklist li { flex-wrap: wrap; gap: 0 var(--space-3); padding: var(--space-1) var(--space-2); }
   .booklist .dots { display: none; }
   .booklist .btn { margin-left: auto; }
