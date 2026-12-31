@@ -57,6 +57,7 @@ The Claude that reads your workbook has no tools: it can only answer with text. 
 
 - Workbooks are stored on your computer, in `~/.local/share/inkcell`.
 - What Claude needs to read for a request, including PDFs, is sent to Anthropic through your account. InkCell keeps no copy of the PDFs.
+- **Edits by hand are sent too.** Up to a minute after the content of a workbook changes, by hand, by an agent or by a request, its name and up to about 12,000 characters of it go to Claude Haiku, through the account of whoever made the last change. Haiku writes or checks a short description of what the workbook is for, which only agents get. This uses a little of the plan. In team mode, changes by agents wait for the next change by a person.
 - With **Web** on, the search questions also leave your computer, and they can mention what is in your cells.
 - Claude Code keeps its own local record of the conversations, including the values read from PDFs, but not the PDFs themselves.
 

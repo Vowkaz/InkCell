@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { cellName, colName, rectName } from '../shared/a1.ts'
 import type { Author, BookState, ChartAt, Doc, Filter, Finding, Message, Person, Raw, Rect, ServerEvent, Snapshot, TurnState } from '../shared/types.ts'
+import { Abouts } from './about.ts'
 import { perform } from './agent.ts'
 import { chartName } from './chart-xml.ts'
 import { type Pdf, readPdfs } from './documents.ts'
@@ -44,7 +45,9 @@ export class Books {
   /** Who is behind each tab, also while its connection is down for a moment. */
   private authors = new Map<string, Author>()
 
-  constructor(readonly store: Store, private cwd: string) {}
+  readonly abouts: Abouts
+
+  constructor(readonly store: Store, private cwd: string) { this.abouts = new Abouts(store, cwd) }
 
   private get(id: number): Open {
     let o = this.open.get(id)
@@ -155,6 +158,8 @@ export class Books {
 
   delete(id: number) {
     const o = this.idle(id)
+    // Its number may be used again.
+    void this.abouts.stop(c => c.id === id)
     o.wb.destroy()
     this.open.delete(id)
     this.store.deleteBook(id)
@@ -314,7 +319,7 @@ export class Books {
       return o.turn && o.turn.chat !== null ? [o.turn] : []
     })
     turns.forEach(t => t.abort.abort())
-    await Promise.all(turns.map(t => t.done))
+    await Promise.all([...turns.map(t => t.done), this.abouts.stop(c => !!c.own)])
   }
   /** Whose request is running, if any. */
   asking(id: number) { return this.open.get(id)?.turn?.by }
@@ -322,14 +327,14 @@ export class Books {
   async cancelBy(author: string) {
     const turns = [...this.open.values()].flatMap(o => (o.turn?.by === author ? [o.turn] : []))
     turns.forEach(t => t.abort.abort())
-    await Promise.all(turns.map(t => t.done))
+    await Promise.all([...turns.map(t => t.done), this.abouts.stop(c => c.own?.id === author)])
   }
   settled(id: number) { return this.get(id).turn?.done ?? Promise.resolve() }
 
   async shutdown() {
     const turns = [...this.open.values()].flatMap(o => o.turn ?? [])
     turns.forEach(t => t.abort.abort())
-    await Promise.all(turns.map(t => t.done))
+    await Promise.all([...turns.map(t => t.done), this.abouts.stop(() => true)])
   }
 
   /** Works on a copy. The open workbook only changes once the result has been checked. */

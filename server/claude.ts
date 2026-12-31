@@ -51,6 +51,8 @@ export interface RunOptions {
   web?: boolean
   /** A PDF to go with the prompt. This call leaves no record on disk, so it cannot be continued. */
   pdf?: Buffer
+  /** Leaves no record on disk either. */
+  once?: boolean
   cwd: string
   /** Whose account to use, if it is not the owner's. */
   home?: string
@@ -73,7 +75,8 @@ export function runClaude(o: RunOptions): Promise<RunResult> {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--tools', o.web ? 'WebSearch' : '', '--strict-mcp-config', '--setting-sources', '',
     '--disable-slash-commands', '--model', o.model, '--system-prompt', o.system]
   if (o.web) args.push('--allowedTools', 'WebSearch')
-  if (o.pdf) args.push('--input-format', 'stream-json', '--no-session-persistence')
+  if (o.pdf) args.push('--input-format', 'stream-json')
+  if (o.pdf || o.once) args.push('--no-session-persistence')
   if (o.session) args.push('--resume', o.session)
 
   return new Promise(resolve => {

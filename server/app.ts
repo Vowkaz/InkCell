@@ -103,6 +103,8 @@ const BOOK_ROUTES = new Map<string, Role>([
   ...['PATCH ', 'PUT /cell', ...['paste', 'clear', 'table', 'untable', 'sort', 'filter', 'resize', 'chart', 'chart/delete', 'revert', 'messages', 'pdfs', 'continue', 'cancel'].map(x => `POST /${x}`)].map(x => [x, 'edit'] as const),
   ...['GET /access', 'PUT /access', 'PUT /link'].map(x => [x, 'manage'] as const),
 ].map(([x, role]) => [x.replace(' ', ' /api/books/:id'), role]))
+/** What changes the content, so that what the workbook is for is checked again. */
+const CONTENT = new Set(['PUT /api/books/:id/cell', ...['paste', 'clear', 'revert', 'messages', 'pdfs', 'continue'].map(x => `POST /api/books/:id/${x}`)])
 /** These show nothing of what is inside, so they do not count as opening it. */
 const OUTSIDE = new Set(['PATCH /api/books/:id', 'DELETE /api/books/:id', 'GET /api/books/:id/access', 'PUT /api/books/:id/access', 'PUT /api/books/:id/link'])
 /** The log has one line for each account and workbook in this time, however much is read. */
@@ -180,9 +182,13 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   const own = (req: FastifyRequest, id: number) => {
     const who = entered.get(req)
     if (who && !who.admin) access.set(id, who, who.kind === 'agent' ? 'edit' : 'manage')
+    checkAbout(req, id)
     return { id }
   }
   const me = (req: FastifyRequest) => { const a = entered.get(req); return a && authorOf(a) }
+  const agentName = (req: FastifyRequest) => PersonName.parse(headerText(req.headers['x-inkcell-agent']).slice(0, 200))
+  /** Only chooses what to show, so the label of an agent is enough outside team mode. */
+  const isAgent = (req: FastifyRequest) => { const who = entered.get(req); return who ? who.kind === 'agent' : !!agentName(req) }
   /** The person behind a request, if its tab said who it is, or the agent, if it gave its name. */
   const by = (req: FastifyRequest) => {
     // Uploads are read by their routes, so this is the last moment before the change.
@@ -191,7 +197,7 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     if (known) return known
     const tab = books.author(req.headers['x-inkcell-tab'])
     if (tab) return tab
-    const name = PersonName.parse(headerText(req.headers['x-inkcell-agent']).slice(0, 200))
+    const name = agentName(req)
     return name ? books.agent(name) : undefined
   }
   const signIn = new SignIn(cwd)
@@ -216,6 +222,11 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   /** Everyone but the owner in personal mode asks with their own Claude account. */
   const claudesOf = (req: FastifyRequest) => (guestIds.has(req) ? guests : entered.get(req)?.kind === 'person' ? members : null)
   const claudeOf = (req: FastifyRequest): OwnClaude | undefined => claudesOf(req)?.get(chatOf(req)!)
+  /** An agent of a team has no Claude account, and must not spend the owner's: what it changed is checked after the next change of a person. */
+  const checkAbout = (req: FastifyRequest, id: number) => {
+    const who = entered.get(req)
+    if (who?.kind !== 'agent') books.abouts.soon(id, () => still(req) && !(who && denied(req, who)), claudeOf(req))
+  }
   /** After the link stopped working: nothing of the guests goes on, and their accounts do not stay here. */
   const dismiss = async () => { await books.cancelGuests(); await guests.forgetAll() }
   app.addHook('preClose', async () => { await Promise.all([share.close(), books.shutdown(), signIn.cancel(), guests.cancel(), members.cancel()]) })
@@ -257,6 +268,11 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
   })
   // Again once the body is here.
   app.addHook('preHandler', async req => { recheck(req); noteOpening(req) })
+  app.addHook('onSend', async (req, reply) => {
+    if (!CONTENT.has(routeOf(req)) || reply.statusCode >= 300) return
+    const { id } = Id.parse(req.params)
+    void books.settled(id).then(() => checkAbout(req, id))
+  })
   app.addHook('onResponse', async req => { if (req.method !== 'GET' && /^\/api\/(session|team|invite|accounts|link|books\/:id\/(access|link))/.test(req.routeOptions.url ?? '')) for (const check of streams) check() })
   app.setErrorHandler((e: Error & { statusCode?: number }, _req, reply) => {
     if (e instanceof z.ZodError) return reply.code(400).send({ error: 'The request was not valid.' })
@@ -403,7 +419,10 @@ export async function buildApp(dataDir: string, allowed: string[] = [], sharePor
     if (!cookie) return reply.code(404).type('text/plain; charset=utf-8').send('This InkCell link no longer works. Ask for a new one.')
     return reply.header('set-cookie', cookie).header('referrer-policy', 'no-referrer').header('cache-control', 'no-store').redirect('/', 303)
   })
-  app.get('/api/books', async req => { const who = entered.get(req); return who ? store.books().flatMap(b => { const role = access.role(b.id, who); return role ? [{ ...b, role }] : [] }) : store.books() })
+  app.get('/api/books', async req => {
+    const who = entered.get(req), all = isAgent(req) ? store.books().map(b => ({ ...b, ...store.about(b.id) })) : store.books()
+    return who ? all.flatMap(b => { const role = access.role(b.id, who); return role ? [{ ...b, role }] : [] }) : all
+  })
   app.post('/api/books', async req => own(req, books.create(Name.parse(req.body).name, Workbook.empty(), 'Created', [], by(req))))
   app.patch('/api/books/:id', async (req, reply) => { const { id } = Id.parse(req.params), old = store.book(id)?.name; const { name } = Name.parse(req.body); books.rename(id, name); if (name !== old) note(req, 'renamed', { book: id, subject: old }); return reply.code(204).send() })
   app.delete('/api/books/:id', async (req, reply) => {
