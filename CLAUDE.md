@@ -56,6 +56,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - `server/sandbox.ts`, `server/sandbox-worker.ts`: execução isolada e relatório para a conferência
 - `server/search.ts`: a busca na web, em uma chamada separada
 - `server/documents.ts`: leitura dos PDFs, uma chamada separada para cada um. Servem para criar uma planilha (`/api/pdfs`) ou preencher uma existente (`/api/books/:id/pdfs`)
+- `server/about.ts`: para que serve cada planilha (`about`), escrito e conferido pelo Haiku depois de cada mudança de conteúdo. Só os agentes recebem, em `GET /api/books`, junto com os nomes das abas (`tabNames`), que `addRevision` guarda em `books.tabs`
 - `server/claude.ts`: execução do `claude` e mensagens de erro
 - `server/login.ts`: o login pelo app, com `claude auth login`: mostra o link e repassa o código. `web/src/login.ts` guarda o estado na tela, e `AccountButton.vue` mostra a conta, troca e sai
 - `server/books.ts`: pedidos em andamento, revisões, desfazer
@@ -84,6 +85,7 @@ Os `overrides` de `unzipper` e `uuid` no `package.json` corrigem falhas de segur
 - **O Claude que vê a planilha não tem ferramenta nenhuma:** mantenha `--tools ""`, `--strict-mcp-config`, `--setting-sources ""` e `--disable-slash-commands`.
 - **A busca na web é a única exceção, e roda separada:** `server/search.ts` abre outro `claude` só com `WebSearch`, que recebe as perguntas e nunca a planilha. Só com `Web` ligado no pedido, e uma rodada por pedido: uma segunda deixaria um texto da web mandar dados da planilha para fora.
 - **PDF é lido em chamada própria, sem ferramentas:** `server/documents.ts` manda um PDF por vez, sem a planilha e com `--no-session-persistence`, para não ficar cópia no disco. O app também não guarda o PDF. Pedido com PDFs nunca usa a web, mesmo com `Web` ligado: um PDF não pode mandar dados para fora numa busca. Linha malformada na leitura recusa o PDF inteiro, para nenhum valor sumir calado.
+- **A conferência do `about` usa a conta de quem mudou a planilha**, nunca a do dono no lugar de outra pessoa: mudança de agente no modo equipe espera a próxima de uma pessoa. Roda sem ferramentas e sem ficar no disco, junta as mudanças de um minuto e, se falhar, mantém o texto antigo com a data antiga. Rota nova que muda o conteúdo entra em `CONTENT`, em `server/app.ts`.
 - **Script nunca roda fora do QuickJS:** nada de `eval`, `Function` ou `node:vm` no Node, que não isolam. O texto das células pode influenciar o script. A única porta é `__host`, e toda função dela valida o que recebe.
 - **Pedido inteiro ou nada:** o script roda numa cópia, e a planilha aberta só muda depois do `OK`.
 - **Toda mudança vira revisão**, inclusive a manual e o próprio desfazer.

@@ -171,7 +171,10 @@ export interface Message {
   author: Author | null
 }
 
-export interface BookInfo { id: number; name: string; updatedAt: number
+/** What a workbook is for, for agents to choose one. Checked before `updatedAt`, it may be out of date. */
+export interface About { about: string | null; aboutAt: number | null; tabNames: string[] }
+
+export interface BookInfo extends Partial<About> { id: number; name: string; updatedAt: number
   /** What this account can do with it, in the list of team mode. */
   role?: Role }
 
