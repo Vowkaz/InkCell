@@ -340,7 +340,10 @@ export class Books {
   /** Works on a copy. The open workbook only changes once the result has been checked. */
   private async run(id: number, o: Open, turn: Turn, ask: Ask) {
     const chat = ask.own?.id ?? null
+    // The last message is this request itself.
+    const said = this.store.messages(id, chat).slice(-7, -1)
     const res = await perform({
+      chat: said,
       ...ask, snapshot: o.wb.snapshot(), history: this.store.revisions(id).slice(-6).map(r => r.label), cwd: this.cwd, home: ask.own?.home, signal: turn.abort.signal,
       documents: o.waiting.get(chat)?.docs,
       onPhase: phase => { turn.phase = phase; this.send(o, { type: 'phase', phase }) },

@@ -11,7 +11,7 @@ const args = process.argv.slice(2)
 const web = args.includes('--web')
 const started = Date.now()
 const res = await perform({
-  text: args.find(a => a !== '--web') ?? 'Add a column with the price plus 10%', model: 'sonnet', web, snapshot: wb.snapshot(), history: [],
+  text: args.find(a => a !== '--web') ?? 'Add a column with the price plus 10%', model: 'sonnet', web, snapshot: wb.snapshot(), history: [], chat: [],
   cwd: mkdtempSync(join(tmpdir(), 'inkcell-probe-')), signal: new AbortController().signal, onPhase: p => console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${p}`),
 })
 console.log(`${((Date.now() - started) / 1000).toFixed(1)}s end`)
