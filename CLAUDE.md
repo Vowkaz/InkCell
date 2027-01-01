@@ -4,7 +4,7 @@ Planilha local editada pelo Claude: a pessoa pede no chat, o Claude escreve um s
 
 ## Os dois passos de um pedido
 
-1. **Escrever:** o Claude recebe o pedido e o contexto da planilha (`server/context.ts`) e responde só com um script.
+1. **Escrever:** o Claude recebe o pedido, o contexto da planilha (`server/context.ts`) e as últimas 6 mensagens da conversa de quem pediu, e responde só com um script.
 2. **Conferir:** o app roda o script numa cópia, isolado, e devolve ao Claude o que mudou, o que foi sobrescrito e os erros de fórmula. Ele responde `OK` ou manda o script corrigido, que roda de novo a partir do original, até 4 vezes.
 
 A conversa é mínima de propósito: a resposta é "Done." com a lista do que mudou, montada pelo app. O Claude só escreve texto (`reply`) quando o pedido não muda nada, como uma pergunta.

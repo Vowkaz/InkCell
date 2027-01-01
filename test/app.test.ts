@@ -382,3 +382,11 @@ it('makes a chart by request, marks it, and undoes it', async () => {
   await post(`/api/books/${id}/revert`, { revision: state().revisions.at(-1)!.id })
   expect(await charts()).toEqual([])
 })
+
+it('sends the conversation so far, so that a short answer still makes sense', async () => {
+  replies('No changes yet, which value?'.replace(/^/, '```js\nreply("') + '")\n```')
+  await post(`/api/books/${id}/messages`, { text: 'the reserve went down' }); await ctx.books.settled(id)
+  expect(log()[0].input).not.toContain('<conversation>')
+  await ask(js('reply("ok")'))
+  expect(log()[0].input).toContain('<conversation>\nPerson: "the reserve went down"\nYou: "No changes yet, which value?"\n</conversation>\n<request>\ndo it\n</request>')
+})
